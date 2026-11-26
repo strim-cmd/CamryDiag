@@ -24,6 +24,12 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         return observedCancelCount
     }
 
+    func hasPendingReceive() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return receiveCompletion != nil
+    }
+
     func connect(
         host: String,
         port: UInt16,

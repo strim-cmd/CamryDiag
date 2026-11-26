@@ -74,6 +74,7 @@ final class ELM327ClientQueueTests: XCTestCase {
         try await client.connect(host: "127.0.0.1", port: 35000)
 
         let first = Task { try await client.send(OBDCommand.rpm.rawValue) }
+        try await waitUntil { transport.sentCommands().count == 1 }
         let second = Task { try await client.send(OBDCommand.coolant.rawValue) }
         try await waitUntil { transport.sentCommands().count == 1 && client.queuedCommandCount() == 1 }
 

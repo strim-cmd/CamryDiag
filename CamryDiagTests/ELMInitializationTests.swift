@@ -156,6 +156,7 @@ final class ELMInitializationTests: XCTestCase {
 
         try await waitUntil { transport.sentCommands().count == 1 }
         transport.completeNextSend()
+        try await waitUntil { transport.hasPendingReceive() }
         transport.emitReceive(.data(Data("ELM327 v1.5>".utf8)))
         try await waitUntil { transport.sentCommands().count == 2 }
         transport.completeNextSend()
@@ -247,10 +248,9 @@ final class ELMInitializationTests: XCTestCase {
         for (index, step) in steps.enumerated() {
             try await waitUntil { transport.sentCommands().count >= index + 1 }
             transport.completeNextSend()
-            try await Task.sleep(nanoseconds: 20_000_000)
             for response in step.responses {
+                try await waitUntil { transport.hasPendingReceive() }
                 transport.emitReceive(.data(Data(wire(response).utf8)))
-                try await Task.sleep(nanoseconds: 20_000_000)
             }
         }
 
@@ -279,7 +279,7 @@ final class ELMInitializationTests: XCTestCase {
     }
 
     private func waitUntil(
-        timeout: TimeInterval = 1,
+        timeout: TimeInterval = 2,
         condition: () async -> Bool
     ) async throws {
         let deadline = Date().addingTimeInterval(timeout)

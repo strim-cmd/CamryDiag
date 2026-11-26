@@ -57,7 +57,6 @@ enum ELMFrameClassifier {
     private static let searchingMarkers = ["SEARCHING..."]
     private static let busInitOKMarkers = ["BUS INIT: ...OK"]
     private static let adapterInfoPrefixes = ["OK", "ELM", "OBDLINK", "ISO", "SAE", "AUTO"]
-    private static let adapterInfoCommands = ["ATI", "ATDP"]
     private static let adapterErrorMarkers = [
         "NO DATA",
         "STOPPED",
@@ -124,11 +123,6 @@ enum ELMFrameClassifier {
         }
 
         let isATCommand = normalizedCommand?.hasPrefix("AT") == true
-        if let normalizedCommand, adapterInfoCommands.contains(normalizedCommand),
-           kept.allSatisfy({ !isHexToken($0) }) {
-            return .adapterInfo(canonical(kept))
-        }
-
         if isATCommand, kept.allSatisfy({ line in
             guard !isHexToken(line) else { return false }
             let normalizedLine = compact(line)
