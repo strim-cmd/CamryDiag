@@ -305,7 +305,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             connectWorkItem = nil
             phase = .ready
             publish(isConnected: true, status: "Соединение установлено")
-            resumeConnectLocked(attemptID: attemptID, .success(()))
+            resumeConnectLocked(attemptID, .success(()))
             startReceiveLocked(generation: currentGeneration)
         case .waiting(let message):
             guard phase == .connecting else { return }
@@ -332,7 +332,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
     private func failConnectLocked(error: ELMError) {
         guard let attemptID = connectAttemptID else { return }
-        resumeConnectLocked(attemptID: attemptID, .failure(error))
+        resumeConnectLocked(attemptID, .failure(error))
         teardownLocked(error: error, status: error.localizedDescription)
     }
 
@@ -472,7 +472,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         cancelledCommands.insert(id)
 
         if let command = pending, command.id == id {
-            resumeCommandLocked(id: id, .failure(.cancelled), startNext: false)
+            resumeCommandLocked(id: id, .failure(ELMError.cancelled), startNext: false)
             teardownLocked(error: .cancelled, status: "Операция отменена.")
             return
         }
