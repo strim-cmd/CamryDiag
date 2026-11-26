@@ -1,0 +1,64 @@
+name: CamryDiag
+options:
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+configs:
+  Debug: debug
+  Release: release
+
+settings:
+  base:
+    IPHONEOS_DEPLOYMENT_TARGET: 16.0
+    SWIFT_VERSION: 5.0
+    SWIFT_STRICT_CONCURRENCY: minimal
+    TARGETED_DEVICE_FAMILY: 1
+    CODE_SIGNING_ALLOWED: NO
+    DEVELOPMENT_TEAM: $(CAMRYDIAG_DEVELOPMENT_TEAM)
+  configs:
+    Debug:
+      ENABLE_TESTABILITY: YES
+      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+    Release:
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
+
+schemes:
+  CamryDiag:
+    build:
+      targets:
+        CamryDiag: all
+        CamryDiagTests: test
+    test:
+      targets:
+        - CamryDiagTests
+
+targets:
+  CamryDiag:
+    type: application
+    platform: iOS
+    deploymentTarget: 16.0
+    sources:
+      - path: CamryDiag
+        excludes:
+          - Info.plist
+          - Core/OBD/OBDParserFixtures.swift
+    settings:
+      base:
+        PRODUCT_NAME: CamryDiag
+        PRODUCT_BUNDLE_IDENTIFIER: $(CAMRYDIAG_BUNDLE_IDENTIFIER)
+        INFOPLIST_FILE: CamryDiag/Info.plist
+
+  CamryDiagTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: 16.0
+    sources:
+      - path: CamryDiagTests
+      - path: CamryDiag/Core/OBD/OBDParserFixtures.swift
+    dependencies:
+      - target: CamryDiag
+    settings:
+      base:
+        PRODUCT_NAME: CamryDiagTests
+        PRODUCT_BUNDLE_IDENTIFIER: $(CAMRYDIAG_BUNDLE_IDENTIFIER).tests
+        ENABLE_TESTABILITY: YES

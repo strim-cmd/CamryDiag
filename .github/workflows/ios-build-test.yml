@@ -1,0 +1,229 @@
+name: iOS build and test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - opencode/setup
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PROJECT_FILE: CamryDiag.xcodeproj
+  SCHEME: CamryDiag
+  APP_TARGET: CamryDiag
+  TEST_TARGET: CamryDiagTests
+  DERIVED_DATA_PATH: DerivedData
+  RESULT_BUNDLE: TestResults.xcresult
+  CI_BUNDLE_IDENTIFIER: ${{ vars.CAMRYDIAG_BUNDLE_IDENTIFIER }}
+
+jobs:
+  build-and-test:
+    name: Build and XCTest on iOS Simulator
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 16.4
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '16.4'
+
+      - name: Verify toolchain and simulator runtimes
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcode-select -p
+          xcrun simctl list runtimes
+
+      - name: Verify required inputs
+        run: |
+          set -euo pipefail
+          for path in project.yml CamryDiag/Info.plist CamryDiagTests; do
+            if [ ! -e "$path" ]; then
+              echo "::error::Missing required path: $path"
+              exit 1
+            fi
+          done
+          if [ -z "${CI_BUNDLE_IDENTIFIER}" ]; then
+            echo "::error::Repository variable CAMRYDIAG_BUNDLE_IDENTIFIER is required for simulator builds."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          value = os.environ["CI_BUNDLE_IDENTIFIER"]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+", value):
+              print("::error::CAMRYDIAG_BUNDLE_IDENTIFIER must be a reverse-DNS bundle identifier.", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          test -d "$PROJECT_FILE"
+          echo "Generated $PROJECT_FILE"
+
+      - name: List schemes and targets
+        run: |
+          set -euo pipefail
+          xcodebuild -list -project "$PROJECT_FILE" | tee xcodebuild-list.txt
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          with open("xcodebuild-list.txt", encoding="utf-8") as handle:
+              listing = handle.read()
+
+          targets_part = listing.split("Targets:", 1)[1].split("Build Configurations:", 1)[0]
+          schemes_part = listing.split("Schemes:", 1)[1]
+
+          for name in (os.environ["APP_TARGET"], os.environ["TEST_TARGET"]):
+              if not re.search(r"^\s+" + re.escape(name) + r"\s*$", targets_part, re.MULTILINE):
+                  raise SystemExit(f"Missing target: {name}")
+
+          scheme = os.environ["SCHEME"]
+          if not re.search(r"^\s+" + re.escape(scheme) + r"\s*$", schemes_part, re.MULTILINE):
+              raise SystemExit(f"Missing scheme: {scheme}")
+          PY
+
+      - name: Verify existing XCTest suites
+        run: |
+          set -euo pipefail
+          for suite in \
+            OBDParserFixtureTests \
+            ELMProtocolTests \
+            ELM327ClientQueueTests \
+            ELMEndpointValidatorTests \
+            DiagnosticsUseCaseTests \
+            DomainStateTests
+          do
+            if ! grep -Rqs "class ${suite}: XCTestCase" CamryDiagTests; then
+              echo "::error::Missing XCTest suite: $suite"
+              exit 1
+            fi
+          done
+
+      - name: Select an available iOS Simulator
+        run: |
+          set -euo pipefail
+          SIMULATOR_UDID=$(python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          listing = subprocess.check_output(["xcrun", "simctl", "list", "devices", "-j"])
+          data = json.loads(listing)
+
+          for runtime, devices in data.get("devices", {}).items():
+              if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
+                  continue
+              for device in devices:
+                  if not device.get("isAvailable", False):
+                      continue
+                  name = device.get("name", "")
+                  if name.startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+
+          print("No available iOS Simulator device found", file=sys.stderr)
+          sys.exit(1)
+          PY
+          )
+          echo "Selected simulator UDID: $SIMULATOR_UDID"
+          echo "SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep -F "$SIMULATOR_UDID"
+
+      - name: Build application for iOS Simulator
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project "$PROJECT_FILE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CAMRYDIAG_DEVELOPMENT_TEAM= \
+            CAMRYDIAG_BUNDLE_IDENTIFIER="$CI_BUNDLE_IDENTIFIER" \
+            2>&1 | tee xcodebuild-build.log
+
+      - name: Run XCTest on iOS Simulator
+        id: xctest
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project "$PROJECT_FILE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -resultBundlePath "$RESULT_BUNDLE" \
+            -only-testing:CamryDiagTests/OBDParserFixtureTests \
+            -only-testing:CamryDiagTests/ELMProtocolTests \
+            -only-testing:CamryDiagTests/ELM327ClientQueueTests \
+            -only-testing:CamryDiagTests/ELMEndpointValidatorTests \
+            -only-testing:CamryDiagTests/DiagnosticsUseCaseTests \
+            -only-testing:CamryDiagTests/DomainStateTests \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CAMRYDIAG_DEVELOPMENT_TEAM= \
+            CAMRYDIAG_BUNDLE_IDENTIFIER="$CI_BUNDLE_IDENTIFIER" \
+            2>&1 | tee xctest.log
+
+      - name: Verify XCTest cases executed
+        if: ${{ always() && steps.xctest.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          if grep -q 'No matching test cases were run' xctest.log; then
+            echo "::error::No matching XCTest cases were run."
+            exit 1
+          fi
+          if ! grep -Eq 'Executed [1-9][0-9]* test' xctest.log; then
+            echo "::error::XCTest log does not confirm that any tests executed."
+            exit 1
+          fi
+
+      - name: Upload build and XCTest logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: camrydiag-build-test-logs
+          path: |
+            xcodebuild-build.log
+            xctest.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload XCTest result bundle
+        if: ${{ always() && steps.xctest.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: camrydiag-xcresult
+          path: ${{ env.RESULT_BUNDLE }}
+          if-no-files-found: warn
+          retention-days: 7

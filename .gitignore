@@ -1,0 +1,11 @@
+# Local debug artifacts
+/echo
+/opencode-debug-config.txt
+
+# Xcode build artifacts
+DerivedData/
+*.xcresult
+TestResults.xcresult/
+
+# macOS
+.DS_Store

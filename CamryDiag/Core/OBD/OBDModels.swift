@@ -1,0 +1,186 @@
+import Foundation
+
+enum OBDParseError: Error, LocalizedError, Equatable, Sendable {
+    case noData
+    case adapterError(String)
+    case invalidHex
+    case incompleteResponse
+    case multipleResponses
+    case negativeResponse
+    case dtcCountMismatch(expected: Int, actual: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .noData: return "Адаптер не получил ответа от ECU."
+        case .adapterError(let message): return "Ошибка адаптера: \(message)"
+        case .invalidHex: return "Некорректный HEX-ответ адаптера."
+        case .incompleteResponse: return "Неполный ответ адаптера."
+        case .multipleResponses: return "Получено несколько ответов ECU: разбор неоднозначен."
+        case .negativeResponse: return "ECU вернул отрицательный ответ."
+        case .dtcCountMismatch(let expected, let actual):
+            return "Счётчик DTC (\(expected)) не совпадает с числом codes (\(actual))."
+        }
+    }
+}
+
+enum OBDParser {
+    private static let ignorableMarkers = ["SEARCHING...", "BUS INIT: ...OK"]
+
+    private static let errorMarkers: [(marker: String, error: OBDParseError)] = [
+        (marker: "NO DATA", error: .noData),
+        (marker: "STOPPED", error: .adapterError("STOPPED")),
+        (marker: "CAN ERROR", error: .adapterError("CAN ERROR")),
+        (marker: "UNABLE TO CONNECT", error: .adapterError("UNABLE TO CONNECT")),
+        (marker: "BUS INIT: ...ERROR", error: .adapterError("BUS INIT: ...ERROR")),
+        (marker: "BUFFER FULL", error: .adapterError("BUFFER FULL")),
+        (marker: "DATA ERROR", error: .adapterError("DATA ERROR")),
+        (marker: "RX ERROR", error: .adapterError("RX ERROR")),
+        (marker: "BUS BUSY", error: .adapterError("BUS BUSY")),
+        (marker: "BUS ERROR", error: .adapterError("BUS ERROR")),
+        (marker: "FB ERROR", error: .adapterError("FB ERROR")),
+        (marker: "LV RESET", error: .adapterError("LV RESET")),
+        (marker: "OK", error: .incompleteResponse)
+    ]
+
+    static func bytes(from response: String) -> [UInt8] {
+        (try? responseBytes(from: response)) ?? []
+    }
+
+    static func responseBytes(from response: String) throws -> [UInt8] {
+        var hexLines: [String] = []
+
+        for rawLine in response.replacingOccurrences(of: ">", with: "").components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { continue }
+            guard !ignorableMarkers.contains(where: { line.localizedCaseInsensitiveContains($0) }) else {
+                continue
+            }
+
+            if let marker = errorMarkers.first(where: { line.localizedCaseInsensitiveContains($0.marker) }) {
+                throw marker.error
+            }
+            hexLines.append(line)
+        }
+
+        guard hexLines.count == 1 else {
+            if hexLines.isEmpty { throw OBDParseError.incompleteResponse }
+            throw OBDParseError.multipleResponses
+        }
+        return try parseHexLine(hexLines[0])
+    }
+
+    private static func parseHexLine(_ line: String) throws -> [UInt8] {
+        guard !line.isEmpty else { throw OBDParseError.incompleteResponse }
+
+        if line.rangeOfCharacter(from: .whitespacesAndNewlines) == nil {
+            let ascii = Array(line.utf8)
+            guard ascii.count % 2 == 0, ascii.allSatisfy({ $0 < 0x80 }) else {
+                throw OBDParseError.invalidHex
+            }
+            var result: [UInt8] = []
+            var index = 0
+            while index < ascii.count {
+                let pair = String(decoding: ascii[index..<(index + 2)], as: UTF8.self)
+                guard let byte = UInt8(pair, radix: 16) else {
+                    throw OBDParseError.invalidHex
+                }
+                result.append(byte)
+                index += 2
+            }
+            return result
+        }
+
+        let tokens = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        var result: [UInt8] = []
+        for token in tokens {
+            guard token.utf8.count == 2,
+                  token.utf8.allSatisfy({ $0 < 0x80 }),
+                  let byte = UInt8(String(token), radix: 16) else {
+                throw OBDParseError.invalidHex
+            }
+            result.append(byte)
+        }
+        return result
+    }
+
+    private static func serviceBytes(_ service: UInt8, from response: String) throws -> [UInt8] {
+        let bytes = try responseBytes(from: response)
+        if bytes.first == 0x7F { throw OBDParseError.negativeResponse }
+        guard bytes.first == service else { throw OBDParseError.incompleteResponse }
+        return bytes
+    }
+
+    static func parseRPM(_ response: String) -> Double? {
+        guard let b = try? serviceBytes(0x41, from: response),
+              b.count == 4, b[1] == 0x0C else { return nil }
+        return Double(Int(b[2]) * 256 + Int(b[3])) / 4.0
+    }
+
+    static func parseCoolant(_ response: String) -> Int? {
+        guard let b = try? serviceBytes(0x41, from: response),
+              b.count == 3, b[1] == 0x05 else { return nil }
+        return Int(b[2]) - 40
+    }
+
+    static func parseSpeed(_ response: String) -> Int? {
+        guard let b = try? serviceBytes(0x41, from: response),
+              b.count == 3, b[1] == 0x0D else { return nil }
+        return Int(b[2])
+    }
+
+    static func parseDTCCodes(_ response: String) throws -> [String] {
+        let bytes = try serviceBytes(0x43, from: response)
+        guard bytes.count >= 2 else { throw OBDParseError.incompleteResponse }
+
+        let declaredCount = Int(bytes[1])
+        let payload = Array(bytes.dropFirst(2))
+
+        if declaredCount == 0 {
+            var actualCount = 0
+            var pairIndex = 0
+            while pairIndex + 1 < payload.count {
+                if payload[pairIndex] != 0 || payload[pairIndex + 1] != 0 { actualCount += 1 }
+                pairIndex += 2
+            }
+            if payload.count % 2 == 1, let last = payload.last, last != 0 { actualCount += 1 }
+            guard actualCount == 0 else {
+                throw OBDParseError.dtcCountMismatch(expected: 0, actual: actualCount)
+            }
+            return []
+        }
+
+        guard payload.count >= declaredCount * 2 else { throw OBDParseError.incompleteResponse }
+
+        var codes: [String] = []
+        for pair in stride(from: 0, to: declaredCount * 2, by: 2) {
+            let high = Int(payload[pair])
+            let low = Int(payload[pair + 1])
+            guard high != 0 || low != 0 else {
+                throw OBDParseError.dtcCountMismatch(expected: declaredCount, actual: codes.count)
+            }
+            codes.append(decodeDTC(high: high, low: low))
+        }
+
+        let padding = Array(payload.dropFirst(declaredCount * 2))
+        guard padding.count % 2 == 0 else { throw OBDParseError.incompleteResponse }
+        let extraCodes = stride(from: 0, to: padding.count - 1, by: 2).filter {
+            padding[$0] != 0 || padding[$0 + 1] != 0
+        }
+        guard extraCodes.isEmpty else {
+            throw OBDParseError.dtcCountMismatch(expected: declaredCount, actual: codes.count + extraCodes.count)
+        }
+        guard codes.count == declaredCount else {
+            throw OBDParseError.dtcCountMismatch(expected: declaredCount, actual: codes.count)
+        }
+
+        return codes
+    }
+
+    private static func decodeDTC(high: Int, low: Int) -> String {
+        let prefixes = ["P", "C", "B", "U"]
+        let prefix = prefixes[(high & 0xC0) >> 6]
+        let digit1 = (high & 0x30) >> 4
+        let digit2 = high & 0x0F
+        return String(format: "%@%1X%1X%02X", prefix, digit1, digit2, low)
+    }
+}
