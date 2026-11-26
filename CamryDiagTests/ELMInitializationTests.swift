@@ -260,7 +260,13 @@ final class ELMInitializationTests: XCTestCase {
         replacing commandToReplace: String? = nil,
         with response: String? = nil
     ) -> [ELMInitializationScriptStep] {
-        let commands = ["ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0", "ATI", "ATDP"]
+        let allCommands = ["ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0", "ATI", "ATDP"]
+        let commands: [String]
+        if let commandToReplace, let index = allCommands.firstIndex(of: commandToReplace) {
+            commands = Array(allCommands.prefix(through: index))
+        } else {
+            commands = allCommands
+        }
         return commands.map { command in
             if command == commandToReplace {
                 return (command, [response ?? "OK"])
