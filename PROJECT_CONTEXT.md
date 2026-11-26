@@ -106,14 +106,34 @@ These were suggestions, not confirmation that exact files exist. Consider creati
 
 Do not have multiple agents edit the same files concurrently. Research/review can run in parallel; implementation/integration should be serialized. No agent may claim compatibility with this Camry until supported by reproducible tests and, for hardware behavior, actual adapter/vehicle testing.
 
-## Environment and boundaries
+## Environment and boundaries (historical initial handoff)
+The workspace path and CI availability are superseded by “Current status” below.
 - User develops on Windows with OpenCode and Git Bash or WSL.
 - Omnia is a separate project. Do not modify Omnia or its configuration.
 - User has not confirmed access to a Mac with Xcode. This is a blocker for native iOS build/sign/install if no Mac or cloud Mac is available.
 - Actual CamryDiag absolute Windows path is not confirmed. Do not assume C:\\projects\\CamryDiag; inspect workspace.
 - Exact OpenCode version and installed agent filenames are unknown.
 
-## Immediate next actions
+## Current status — Stage 3.2 closeout (26.11.2026)
+STAGE 3.2 — GO / COMPLETED. Branch `opencode/setup`, HEAD `fa0d643a7d23cba74c001349b58482c4e9caa75e`, CI run `45872011030`: https://github.com/strim-cmd/CamryDiag/actions/runs/45872011030.
+
+Confirmed CI evidence:
+- Build: PASS.
+- Simulator installation: PASS; no `MissingBundleID` or `MissingBundleExecutable`.
+- XCTest: PASS; 25 executed, 25 passed, 0 failed; skipped count was not separately reported in the text logs.
+- Suites: `OBDParserFixtureTests` 6/6, `ELMProtocolTests` 3/3, `ELM327ClientQueueTests` 5/5, `ELMEndpointValidatorTests` 3/3, `DiagnosticsUseCaseTests` 6/6, `DomainStateTests` 2/2.
+
+Caveat: the raw final `.app/Info.plist` was not uploaded as a CI artifact. Bundle metadata was confirmed indirectly via `ProcessInfoPlistFile` processing, AppIntents `--bundle-identifier`/`--binary-file` arguments, the linked `CamryDiag.app/CamryDiag` executable, successful simulator installation and successful test execution.
+
+Actual implemented layers are `Core/Transport`, `Core/ELM327`, `Core/OBD`, `Domain`, `Application` and `Presentation`; no `Persistence` layer exists yet. Current read-only OBD-II support is limited to Mode 01 PIDs `010C`, `0105`, `010D` and Mode 03 stored DTCs. Supported-PID discovery is not implemented. No physical iPhone, Wi-Fi ELM327 or Camry validation has been reported.
+
+Stage 4 is documented only as a proposal in `CamryDiag_Master_Development_Roadmap.md`; Stage 4 implementation is not started.
+
+Technical backlog recorded, not fixed here: Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSession.swift`; AppIntents metadata warnings; Node.js 20 deprecation; XcodeGen version pinning; uploading final `.app/Info.plist` as a CI artifact; real ELM327/vehicle validation.
+
+Workspace path is confirmed as `C:\Users\<local-user>\Desktop\CamryDiag\CamryDiag`. macOS CI is available through GitHub Actions; availability of a user-controlled Mac for signing/installing on iPhone remains unconfirmed.
+
+## Immediate next actions (historical, from initial handoff)
 1. Inspect current workspace and report actual path.
 2. Check root files, source tree, .opencode/agents/.
 3. Inventory all 147 agents: filename, frontmatter description, mode, permissions/model if present.
@@ -127,8 +147,7 @@ Do not have multiple agents edit the same files concurrently. Research/review ca
 ## Open questions — do not guess
 - Camry engine code, market/trim and ECU details.
 - ELM327 manufacturer/model/firmware, IP and TCP port.
-- Actual CamryDiag workspace path.
-- Mac/Xcode availability.
+- User-controlled Mac/Xcode availability for signing and iPhone installation.
 - Whether starter archive/source is present locally.
 - Exact OpenCode version and actual agent IDs.
 - Whether adapter is genuine or clone and which AT commands it supports.

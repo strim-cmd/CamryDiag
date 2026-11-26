@@ -482,29 +482,26 @@ Mode 04 (очистка кодов) не реализовывать без от�
 
 # 5. Текущее состояние проекта
 
-По последнему статическому анализу:
+По состоянию на 26.11.2026: STAGE 3.2 — GO / COMPLETED. HEAD `fa0d643a7d23cba74c001349b58482c4e9caa75e`, CI run `45872011030`: https://github.com/strim-cmd/CamryDiag/actions/runs/45872011030.
 
-- в проекте обнаружено четыре Swift-файла;
-- отсутствует `.xcodeproj`;
-- отсутствует `Package.swift`;
-- отсутствует XCTest target;
-- отсутствуют тесты и fixtures;
-- транспорт и ELM327-сессия совмещены в `ELM327Client`;
-- отдельного OBD-II command layer нет;
-- диагностические команды частично находятся в UI;
-- поддерживаемые PID автоматически не определяются;
-- отсутствует полноценная история диагностики;
-- реальный адаптер и автомобиль ещё не проверялись.
+Подтверждено CI:
+- сборка для iOS Simulator: PASS;
+- установка в симулятор: PASS;
+- XCTest: PASS; 25 executed, 25 passed, 0 failed; skipped count was not separately reported in the text logs.
+- все шесть обязательных suites выполнены успешно;
+- raw итоговый `.app/Info.plist` в artifacts отсутствует; bundle metadata подтверждены косвенно через `ProcessInfoPlistFile`, AppIntents, наличие `CamryDiag.app/CamryDiag`, успешную установку и выполнение тестов.
 
-Также ранее исправлялся баг `parseRPM` с недостаточной проверкой длины массива. Перед любыми изменениями обязательно проверить актуальное состояние файла, не восстанавливать старую ошибку.
+Фактическая архитектура: слои `Core/Transport`, `Core/ELM327`, `Core/OBD`, `Domain`, `Application`, `Presentation` существуют. `project.yml` является источником Xcode-проекта; XCTest target, тесты и fixtures присутствуют. Отдельного `Persistence` слоя нет.
 
-Последний отчёт `automotive-diagnostics-engineer` является статическим анализом. Его выводы необходимо перепроверять на актуальном состоянии репозитория.
+Фактический OBD-II объём: Mode 01 PID `010C`, `0105`, `010D` и Mode 03 stored DTC. Supported-PID discovery не реализована. Реальные адаптер, iPhone и автомобиль не проверялись; Toyota-specific PID или enhanced-доступ не подтверждены и не реализованы.
+
+Историческое состояние четырехфайлового прототипа, описанное в предыдущих отчётах, больше не отражает репозиторий. Ранее исправленный баг `parseRPM` с недостаточной проверкой длины массива перед изменениями нужно перепроверять по актуальному файлу, но не восстанавливать старую ошибку.
 
 ---
 
-# 6. Первое задание OpenCode
+# 6. Первое задание OpenCode (historical)
 
-Не начинать реализацию всех этапов.
+Историческое задание начальной инвентаризации; текущий статус и следующий план описаны в разделах 5, 7 и 8. Не начинать реализацию всех этапов.
 
 Сначала:
 
@@ -523,3 +520,167 @@ Mode 04 (очистка кодов) не реализовывать без от�
 Если Stage 1 завершён — представь доказательства и дождись разрешения на следующий этап.
 
 **Не создавай коммиты. Не меняй ветку. Не начинай следующие стадии самостоятельно.**
+
+---
+
+# 7. Stage 3.2 closeout (26.11.2026)
+
+Статус: `STAGE 3.2 — GO / COMPLETED`.
+
+Основание:
+- workflow: `45872011030`;
+- URL: https://github.com/strim-cmd/CamryDiag/actions/runs/45872011030;
+- commit: `fa0d643a7d23cba74c001349b58482c4e9caa75e`;
+- Build: PASS;
+- Simulator installation: PASS;
+- XCTest: PASS; 25 executed, 25 passed, 0 failed; skipped count was not separately reported in the text logs.
+
+Выполненные suites:
+1. `OBDParserFixtureTests` — 6/6;
+2. `ELMProtocolTests` — 3/3;
+3. `ELM327ClientQueueTests` — 5/5;
+4. `ELMEndpointValidatorTests` — 3/3;
+5. `DiagnosticsUseCaseTests` — 6/6;
+6. `DomainStateTests` — 2/2.
+
+Оговорка: raw итоговый `.app/Info.plist` не был загружен в artifacts. Bundle metadata подтверждены косвенно через обработку `ProcessInfoPlistFile`, аргументы AppIntents (`--bundle-identifier`, `--binary-file`), наличие executable `CamryDiag.app/CamryDiag`, успешную установку в симулятор и успешное выполнение тестов. Прямой dump финального plist не выполнялся. Каноничные детали доказательств: `CODE_AUDIT.md`, Stage 3.2 addendum.
+
+Оставшийся технический backlog Stage 3.2, не исправлялся в этом этапе:
+1. Swift 6 concurrency warnings в `CamryDiagTests/FakeDiagnosticSession.swift`.
+2. AppIntents metadata warnings.
+3. Node.js 20 deprecation, включая `DEP0040` и `DEP0169`.
+4. Закрепление версии XcodeGen (в последнем run установлена версия `2.47.0`).
+5. Возможность выгружать итоговый `.app/Info.plist` как CI artifact.
+6. Реальная проверка приложения с Wi-Fi ELM327 и автомобилем.
+
+---
+
+# 8. Stage 4 proposal — prepared, not started
+
+Это предложение, а не разрешение начать Stage 4. Реализация Stage 4 на этом этапе не выполняется.
+
+## 8.1. Цель этапа
+
+Реализовать корректное read-only ядро стандартных OBD-II сервисов, в котором доступность параметра и достоверность результата важнее количества отображаемых значений. Неподдерживаемые, неопрошенные, отсутствующие, некорректные и неуспешные значения не должны отображаться как нулевые данные.
+
+Stage 4 должен опираться на существующие слои без переписывания работающей архитектуры:
+- `Core/Transport` — TCP и `NWConnection`;
+- `Core/ELM327` — AT-инициализация, очередь команд, framing;
+- `Core/OBD` — команды, bitmap, формулы и разбор ответов;
+- `Domain` — типизированные диагностические состояния;
+- `Application` — оркестрация и маппинг ошибок;
+- `Presentation` — отображение состояний.
+
+## 8.2. Ожидаемый пользовательский результат
+
+Пользователь сможет:
+- видеть evidence подключения: adapter identity, protocol description, raw init transcript;
+- видеть, какие стандартные Mode 01 PID сообщает ECU как поддерживаемые;
+- получать RPM, coolant temperature, speed, calculated load, throttle position и control-module voltage только при подтверждённой поддержке;
+- видеть единицы измерения, raw response и состояние доступности параметра;
+- читать stored DTC (`03`), pending DTC (`07`) и permanent DTC (`0A`, если сервис поддерживается);
+- видеть разницу между «нет кодов», «чтение не выполнялось», «сервис не поддерживается», «нет ответа», «некорректный ответ» и «ошибка связи»;
+- при наличии валидного freeze frame читать Mode 02 только как дополнительный инкремент.
+
+Stage 4 не добавляет Mode 04, очистку DTC, сброс readiness, ECU write, адаптации, actuator tests, Toyota enhanced diagnostics или доступ к ABS/SRS/TCM/кузовным блокам.
+
+## 8.3. Функциональные блоки
+
+1. Adapter initialization validation.
+   - Текущий факт: `ELM327Client.initialize()` отправляет фиксированную последовательность AT-команд и возвращает `[String]` (`Core/ELM327/ELM327Client.swift:214-221`); `DiagnosticsUseCase.connect()` только объединяет строки в лог (`Application/DiagnosticsUseCase.swift:24-32`).
+   - Предложение: typed initialization report в `Core/ELM327`, readiness state в `Domain`, маппинг в `Application`, отображение в `Presentation`.
+   - Предложение: фиксировать `ATI` и `ATDP` до и после первого OBD-запроса; `ATSP0` и `0100` использовать как предлагаемую последовательность для определения протокола, но итог брать из фактических ответов адаптера, а не из предположений.
+   - `ATI` возвращает строку, сообщённую адаптером. Эта строка сохраняется как raw adapter-reported identification в typed initialization report и raw transcript.
+   - Сама по себе строка `ATI` не подтверждает производителя, подлинность или модель устройства. Выводы genuine/clone ELM327 не делать без независимых доказательств.
+
+2. Supported PID discovery.
+   - Текущий факт: `OBDCommands.swift:1-6` содержит только `010C`, `0105`, `010D`, `03`; discovery отсутствует; `DiagnosticsUseCase.refreshLiveData()` запрашивает три PID без проверки поддержки (`Application/DiagnosticsUseCase.swift:38-54`).
+   - Предложение: запросы `0100`, `0120`, `0140`, `0160`, `0180`, `01A0`, `01C0`, `01E0` по цепочке диапазонов; продолжение только если бит следующего диапазона установлен; per-session support cache; typed availability.
+
+3. Live data metadata and decoding.
+   - Текущий факт: `LiveDataSnapshot` содержит только три optional Int (`Domain/DiagnosticModels.swift:15-19`); units и labels захардкожены в UI.
+   - Предложение: Core/OBD parameter definitions для `0104`, `0105`, `010C`, `010D`, `0111`, `0142`: service/PID, ожидаемая длина, decoder, formula, unit, range. Domain должен получать значение вместе с availability и raw evidence, а не только `Int?`.
+
+4. DTC services.
+   - Текущий факт: только Mode 03; `parseDTCCodes` hardcodes response service `0x43` (`Core/OBD/OBDModels.swift:131-132`); `DTCReadState` имеет только `.notRead`, `.empty`, `.codes` (`Domain/DiagnosticModels.swift:21-25`).
+   - Предложение: параметризованный decoder для positive services `43`, `47`, `4A`; отдельные read modes; расширенные состояния чтения; raw response, code, service, timestamp и, если доступен, source без выдумывания имени ECU.
+
+5. Freeze frame, conditionally.
+   - Mode 02 только после проверки `0200` и валидности DTC в `0202`. Если freeze frame отсутствует, показывать отдельное состояние, а не пустые нули.
+
+6. Compatibility and safety boundary.
+   - Generic OBD-II не гарантирует доступ к ABS, SRS, АКПП и кузовным модулям. Toyota-specific PID, engine code, ECU variant, CAN IDs, adapter firmware, IP и port остаются неизвестными до hardware validation.
+   - `ATRV` не использовать как PID `0142`; `ATRV` — питание адаптера, а не заявленное напряжение модуля управления.
+
+## 8.4. Технические задачи
+
+1. Ввести typed adapter initialization report вместо чистого `[String]`, сохранив raw transcript.
+2. Расширить `Core/OBD/OBDCommands.swift` командами discovery/live/DTC/freeze-frame; соответствующий command allow-list в `Core/ELM327/ELM327Client.swift:102-115` должен быть обновлён, иначе новые команды будут отклонены.
+3. Добавить парсер supported-PID bitmap и session support cache в `Core/OBD` + `Application`.
+4. Добавить typed availability в `Domain`, не передавая raw PID-строки в `Presentation`.
+5. Добавить parameter definitions и decoder metadata в `Core/OBD`.
+6. Обобщить DTC parser для `43/47/4A`, сохраняя raw response и timestamp в result model.
+7. Обновить `DiagnosticsUseCase` так, чтобы discovery выполнялся до опроса дополнительных PID, а DTC-режимы читались последовательно.
+8. Добавить новые XCTest suites и зарегистрировать их в `.github/workflows/ios-build-test.yml` и в `-only-testing` списке; текущий workflow явно проверяет только шесть suites.
+9. Не добавлять Mode 04 и любые другие write-команды в allow-list.
+
+## 8.5. Зависимости между задачами
+
+1. Initialization validation → поддержка готовности адаптера → безопасные capability queries.
+2. Расширение command allow-list → возможность выполнять любые новые OBD-команды.
+3. Bitmap parser → support cache → typed availability → live data decoder.
+4. Domain availability/result models → UI-состояния; UI не должен интерпретировать nil как unsupported.
+5. DTC decoder для `43/47/4A` → раздельные DTC states → freeze-frame гейт по валидному DTC.
+6. Persistence, если появится, только после стабилизации Domain report model; в Stage 4 новый Persistence слой не создавать без отдельного решения.
+
+## 8.6. Тестовая стратегия
+
+- Только детерминированные fixtures; происхождение должно быть явно помечено как synthetic/deterministic, пока нет реальных capture от адаптера/автомобиля.
+- Новые suites:
+  - `OBDPIDDiscoveryTests`: `0100`/`0120`/`0140` chain, stop bit, malformed bitmap, negative response, `NO DATA`.
+  - `OBDLiveDataDecoderTests`: `0104`, `0105`, `010C`, `010D`, `0111`, `0142`, wrong PID, short payload, negative response, unsupported, header-bearing и multiple-ECU decisions.
+  - `OBDDTCServiceTests`: Modes `03`, `07`, `0A`, zero/one/multiple codes, padding, odd payload, count mismatch, negative response, adapter error.
+  - `OBDFreezeFrameTests`: `0200`, `0202`, `0000` как no valid frame, decoding supported freeze PIDs.
+  - `ELMInitializationTests`: полная AT-последовательность, `ATDP` до/после `0100`, `?`, `UNABLE TO CONNECT`, `CAN ERROR`, `BUS INIT: ...ERROR`.
+- Integration tests через `FakeELMTransport`: точный порядок команд, TCP-фрагментация до `>`, несколько ответов в chunk, suffix после `>`, stale callbacks reconnect, queue serialization, timeout/cancellation.
+- Сохранить существующий CI gate «Executed N tests» и добавить новые suite names в оба места workflow. CI success заявлять только после реального successful run.
+
+## 8.7. Критерии приёмки
+
+- Discovery выполняется до запроса optional PID.
+- Неподдерживаемый PID никогда не показывается как `0`.
+- Каждое значение имеет availability, unit, raw response/bytes и decoder provenance.
+- `NO DATA`, timeout, malformed, negative response, unsupported service и zero codes различимы.
+- Stored, pending и permanent DTC разделены; freeze frame не смешивается с live data.
+- Multiple ECU responses не сливаются молча; если поддержка не реализована, состояние должно быть явным.
+- Mode 04 и все write-команды по-прежнему отклоняются.
+- Новые тесты зарегистрированы в CI и реально выполнены.
+- Никаких утверждений о поддержке конкретного Camry/ELM327 без hardware evidence.
+
+## 8.8. Потенциальные риски
+
+- Клон ELM327 может неверно отвечать на часть AT-команд: нужна severity-based validation и raw transcript.
+- Auto protocol detection может остаться неопределённой до первого OBD-запроса: фиксировать `ATDP` после `0100`.
+- Несколько ECU могут отвечать на функциональный запрос: текущий код трактует multiple responses как error; это отдельное решение, а не побочный эффект изменения parser.
+- Заголовки пока отключены (`ATH0`); source ECU нельзя называть конкретным модулем без vehicle evidence.
+- Mode 0A и freeze frame могут быть неподдерживаемы: это отдельные состояния, не zero.
+- Concurrency invariant `@unchecked Sendable` и `SWIFT_STRICT_CONCURRENCY: minimal` требуют не ухудшать безопасность новыми shared state.
+- Реальная проверка невозможна без адаптера, автомобиля и безопасных условий на стоянке.
+
+## 8.9. Последовательность подэтапов
+
+1. Stage 4.0 — gate check only; реализация не запускается:
+   1. Stage 3.2 CI run `45872011030` подтверждён как `success`.
+   2. Git branch и рабочее дерево проверены.
+   3. Текущие XCTest suites и test-count verification изучены.
+   4. Command allow-list и ограничения read-only проверены.
+   5. Нет известных P0/P1 дефектов в области предполагаемых изменений.
+   6. Архитектурные границы Stage 4 согласованы.
+   7. Начало Stage 4.1 требует отдельного явного разрешения пользователя.
+2. Stage 4.1 — adapter initialization validation.
+3. Stage 4.2 — command catalogue + supported PID discovery + support cache.
+4. Stage 4.3 — typed availability + live parameter metadata + decoder extensions.
+5. Stage 4.4 — DTC services `03`, `07`, `0A` and explicit read states.
+6. Stage 4.5 — conditional Mode 02 freeze frame.
+7. Stage 4.6 — structured diagnostic report model, без clear/reset.
+8. Stage 4.7 — hardware validation checklist и реальные capture только после отдельного разрешения.

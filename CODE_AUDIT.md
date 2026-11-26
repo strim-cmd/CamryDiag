@@ -222,3 +222,23 @@ Scope: source after the Stage 3 layer refactor plus Stage 3.1 additions. Review 
 | Swift build | Not run — Swift/Xcode unavailable in this environment |
 | XCTest execution | Not run — Xcode unavailable in this environment |
 | Simulator / iPhone / ELM327 / Camry | Not tested |
+
+## Stage 3.2 addendum — CI verification and closeout (26.11.2026)
+
+Scope: verification of the published commit `fa0d643a7d23cba74c001349b58482c4e9caa75e` in GitHub Actions run `45872011030` (`https://github.com/strim-cmd/CamryDiag/actions/runs/45872011030`, job `140089545277`). This addendum does not rewrite the initial static review or the Stage 3.1 addendum.
+
+Confirmed from CI artifacts and GitHub API:
+- `Build application for iOS Simulator`: PASS; `xcodebuild-build.log:848` contains `** BUILD SUCCEEDED **`; no compile errors found in uploaded logs.
+- Bundle metadata: confirmed indirectly. `ProcessInfoPlistFile` processed `CamryDiag/Info.plist` into `CamryDiag.app/Info.plist` with build-setting expansion (`xctest.log:53-55`); AppIntents processors received resolved `--bundle-identifier` and `--binary-file` arguments (`xctest.log:165`, `:175`); `CamryDiag.app/CamryDiag` was linked and used (`xctest.log:154-156`, `:165`, `:171`); simulator installation succeeded with no `MissingBundleID` or `MissingBundleExecutable`.
+- Caveat: the raw final `.app/Info.plist` was not uploaded as an artifact. This is not a direct `plutil`-style dump of the built file.
+- Simulator installation: PASS; app launched and tests ran.
+- XCTest: PASS; `xctest.log:260` reports `Executed 25 tests, with 0 failures (0 unexpected)`; `xctest.log:270` reports `** TEST SUCCEEDED **`; 25 executed, 25 passed, 0 failed; skipped count was not separately reported in the text logs.
+- Suite results: `OBDParserFixtureTests` 6/6, `ELMProtocolTests` 3/3, `ELM327ClientQueueTests` 5/5, `ELMEndpointValidatorTests` 3/3, `DiagnosticsUseCaseTests` 6/6, `DomainStateTests` 2/2.
+
+Remaining warnings recorded as backlog, not fixed by Stage 3.2:
+- Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSession.swift:66,69,74,76,80,82,87,90`, duplicated for both architectures in `xcodebuild-build.log`.
+- `Metadata extraction skipped. No AppIntents.framework dependency found.` in `xcodebuild-build.log:792,826` and `xctest.log:167,177`.
+- Node.js 20 deprecation warning plus `DEP0040` and `DEP0169` during artifact upload.
+- XcodeGen `2.47.0` installed by the workflow; version is not pinned.
+
+Decision: STAGE 3.2 — GO / COMPLETED. No physical iPhone, Wi-Fi ELM327 or Camry claim is made. Stage 4 remains a prepared proposal only.
