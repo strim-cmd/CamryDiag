@@ -86,8 +86,10 @@ final class ELM327ClientQueueTests: XCTestCase {
         try await Task.sleep(nanoseconds: 20_000_000)
         transport.emitReceive(.data(Data("410538>".utf8)))
 
-        XCTAssertEqual(try await first.value, "410C1AF8>")
-        XCTAssertEqual(try await second.value, "410538>")
+        let firstResponse = try await first.value
+        let secondResponse = try await second.value
+        XCTAssertEqual(firstResponse, "410C1AF8>")
+        XCTAssertEqual(secondResponse, "410538>")
         XCTAssertEqual(transport.sentCommands(), ["010C", "0105"])
 
         await client.disconnect()
