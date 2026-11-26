@@ -9,6 +9,7 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
     private var eventHandler: (@Sendable (ELMTransportEvent) -> Void)?
     private var receiveCompletion: (@Sendable (ELMReceiveEvent) -> Void)?
     private var receiveQueue: DispatchQueue?
+    private var pendingReceiveEvents: [ELMReceiveEvent] = []
     private var sendCompletions: [SendCompletion] = []
     private var sendQueues: [DispatchQueue] = []
     private var observedSentData: [Data] = []
@@ -22,12 +23,6 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return observedCancelCount
-    }
-
-    func hasPendingReceive() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return receiveCompletion != nil
     }
 
     func connect(
@@ -64,7 +59,11 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         lock.lock()
         receiveCompletion = completion
         receiveQueue = queue
+        let queuedEvent = pendingReceiveEvents.isEmpty ? nil : pendingReceiveEvents.removeFirst()
         lock.unlock()
+        if let queuedEvent {
+            queue.async { completion(queuedEvent) }
+        }
     }
 
     func cancel() {
@@ -94,6 +93,7 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
     func emitReceive(_ event: ELMReceiveEvent) {
         lock.lock()
         guard let completion = receiveCompletion, let queue = receiveQueue else {
+            pendingReceiveEvents.append(event)
             lock.unlock()
             return
         }

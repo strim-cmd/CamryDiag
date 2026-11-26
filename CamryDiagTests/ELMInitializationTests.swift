@@ -156,7 +156,6 @@ final class ELMInitializationTests: XCTestCase {
 
         try await waitUntil { transport.sentCommands().count == 1 }
         transport.completeNextSend()
-        try await waitUntil { transport.hasPendingReceive() }
         transport.emitReceive(.data(Data("ELM327 v1.5>".utf8)))
         try await waitUntil { transport.sentCommands().count == 2 }
         transport.completeNextSend()
@@ -249,7 +248,6 @@ final class ELMInitializationTests: XCTestCase {
             try await waitUntil { transport.sentCommands().count >= index + 1 }
             transport.completeNextSend()
             for response in step.responses {
-                try await waitUntil { transport.hasPendingReceive() }
                 transport.emitReceive(.data(Data(wire(response).utf8)))
             }
         }
