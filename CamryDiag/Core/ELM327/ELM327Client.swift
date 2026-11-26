@@ -95,11 +95,13 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "CamryDiag.ELM327")
     private let transport: ELMTransport
-    private let connectTimeout: TimeInterval = 10
-    private let commandTimeout: TimeInterval = 10
+    private let connectTimeout: TimeInterval
+    private let commandTimeout: TimeInterval
     private let maxReceiveBufferBytes = 64 * 1024
     private let maxUnsolicitedFrames = 16
+    private let maxRawFrames = 128
     private let allowedCommands: Set<String> = [
+        OBDCommand.supportedPIDs.rawValue,
         OBDCommand.rpm.rawValue,
         OBDCommand.coolant.rawValue,
         OBDCommand.speed.rawValue,
@@ -118,6 +120,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     private var receiveBuffers: [BufferedResponse] = []
     private var preSendBuffers: [BufferedResponse] = []
     private var unsolicitedFrames: [String] = []
+    private var rawFrames: [ELMRawFrame] = []
     private var pending: PendingCommand?
     private var commandQueue: [QueuedCommand] = []
     private var connectContinuation: CheckedContinuation<Void, Error>?
@@ -131,8 +134,14 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     private var cancelledCommands: Set<UInt64> = []
     private var receiveLoopActive = false
 
-    init(transport: ELMTransport) {
+    init(
+        transport: ELMTransport,
+        connectTimeout: TimeInterval = 10,
+        commandTimeout: TimeInterval = 10
+    ) {
         self.transport = transport
+        self.connectTimeout = connectTimeout
+        self.commandTimeout = commandTimeout
     }
 
     func connect(host: String, port: UInt16) async throws {
@@ -211,13 +220,132 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func initialize() async throws -> [String] {
-        let commands = ["ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0", "ATI", "ATDP"]
-        var responses: [String] = []
-        for command in commands {
-            responses.append(try await send(command))
+    func initialize() async -> ELMInitializationReport {
+        _ = takeRawFrames()
+        let startedAt = Date()
+        var steps: [ELMInitializationStep] = []
+        var transcript: [ELMTranscriptEntry] = []
+        var adapterIdentification: String?
+        var protocolBefore: String?
+        var protocolAfter: String?
+        var rawObdResponse: String?
+        var ecuCommunication: ELMECUCommunicationResult = .notChecked
+
+        let atCommands = ["ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0", "ATI", "ATDP"]
+        for command in atCommands {
+            let execution = await runInitializationCommand(command)
+            append(execution, command: command, to: &steps, and: &transcript)
+
+            switch execution.result {
+            case .success(let response):
+                let value = Self.cleanedResponse(response)
+                if command == "ATI" {
+                    adapterIdentification = value.isEmpty ? nil : value
+                }
+                if command == "ATDP" {
+                    protocolBefore = value.isEmpty ? nil : value
+                }
+            case .failure(let failure):
+                return makeReport(
+                    outcome: .adapterError(failure),
+                    adapterIdentification: adapterIdentification,
+                    protocolBefore: protocolBefore,
+                    protocolAfter: protocolAfter,
+                    ecuCommunication: ecuCommunication,
+                    steps: steps,
+                    rawObdResponse: rawObdResponse,
+                    transcript: transcript,
+                    startedAt: startedAt
+                )
+            }
         }
-        return responses
+
+        let obdExecution = await runInitializationCommand(OBDCommand.supportedPIDs.rawValue)
+        append(
+            obdExecution,
+            command: OBDCommand.supportedPIDs.rawValue,
+            to: &steps,
+            and: &transcript
+        )
+
+        switch obdExecution.result {
+        case .success(let response):
+            let probe = OBDParser.classifySupportedPIDProbe(response)
+            rawObdResponse = probe.rawResponse
+            switch probe.classification {
+            case .valid:
+                ecuCommunication = .responded(rawResponse: probe.rawResponse)
+            case .noData:
+                ecuCommunication = .noData(rawResponse: probe.rawResponse)
+            case .negativeResponse:
+                ecuCommunication = .negativeResponse(rawResponse: probe.rawResponse)
+            case .malformedResponse, .emptyResponse, .multipleResponses:
+                ecuCommunication = .malformed(rawResponse: probe.rawResponse)
+            }
+        case .failure(let failure):
+            rawObdResponse = obdExecution.rawResponses.last
+            ecuCommunication = .failed(failure, rawResponse: rawObdResponse)
+            if failure.isFatal {
+                return makeReport(
+                    outcome: .adapterError(failure),
+                    adapterIdentification: adapterIdentification,
+                    protocolBefore: protocolBefore,
+                    protocolAfter: protocolAfter,
+                    ecuCommunication: ecuCommunication,
+                    steps: steps,
+                    rawObdResponse: rawObdResponse,
+                    transcript: transcript,
+                    startedAt: startedAt
+                )
+            }
+        }
+
+        let protocolExecution = await runInitializationCommand("ATDP")
+        append(protocolExecution, command: "ATDP", to: &steps, and: &transcript)
+        switch protocolExecution.result {
+        case .success(let response):
+            let value = Self.cleanedResponse(response)
+            protocolAfter = value.isEmpty ? nil : value
+        case .failure(let failure):
+            return makeReport(
+                outcome: .partiallyInitialized(failure),
+                adapterIdentification: adapterIdentification,
+                protocolBefore: protocolBefore,
+                protocolAfter: protocolAfter,
+                ecuCommunication: ecuCommunication,
+                steps: steps,
+                rawObdResponse: rawObdResponse,
+                transcript: transcript,
+                startedAt: startedAt
+            )
+        }
+
+        let outcome: ELMInitializationOutcome
+        if let ecuFailure = Self.failure(for: ecuCommunication) {
+            outcome = .ecuCommunicationUnavailable(ecuFailure)
+        } else {
+            outcome = .initialized
+        }
+
+        return makeReport(
+            outcome: outcome,
+            adapterIdentification: adapterIdentification,
+            protocolBefore: protocolBefore,
+            protocolAfter: protocolAfter,
+            ecuCommunication: ecuCommunication,
+            steps: steps,
+            rawObdResponse: rawObdResponse,
+            transcript: transcript,
+            startedAt: startedAt
+        )
+    }
+
+    func takeRawFrames() -> [ELMRawFrame] {
+        queue.sync {
+            let frames = rawFrames
+            rawFrames.removeAll()
+            return frames
+        }
     }
 
     func takeUnsolicitedFrames() -> [String] {
@@ -226,6 +354,96 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             unsolicitedFrames.removeAll()
             return frames
         }
+    }
+
+    private func runInitializationCommand(
+        _ command: String
+    ) async -> (rawResponses: [String], result: Result<String, ELMInitializationFailure>) {
+        _ = takeRawFrames()
+        do {
+            let response = try await send(command)
+            var rawResponses = takeRawFrames().map(\.text)
+            if rawResponses.isEmpty {
+                rawResponses.append(response)
+            }
+            return (rawResponses, .success(response))
+        } catch {
+            return (
+                takeRawFrames().map(\.text),
+                .failure(ELMInitializationFailureMapper.failure(from: error))
+            )
+        }
+    }
+
+    private func append(
+        _ execution: (rawResponses: [String], result: Result<String, ELMInitializationFailure>),
+        command: String,
+        to steps: inout [ELMInitializationStep],
+        and transcript: inout [ELMTranscriptEntry]
+    ) {
+        let stepResult: ELMInitializationStepResult
+        switch execution.result {
+        case .success:
+            stepResult = .succeeded
+        case .failure(let failure):
+            stepResult = .failed(failure)
+        }
+        steps.append(
+            ELMInitializationStep(
+                command: command,
+                rawResponses: execution.rawResponses,
+                result: stepResult
+            )
+        )
+        transcript.append(
+            ELMTranscriptEntry(command: command, rawResponses: execution.rawResponses)
+        )
+    }
+
+    private static func cleanedResponse(_ response: String) -> String {
+        response
+            .replacingOccurrences(of: ">", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func failure(for ecu: ELMECUCommunicationResult) -> ELMInitializationFailure? {
+        switch ecu {
+        case .notChecked, .responded:
+            return nil
+        case .noData:
+            return .noData
+        case .negativeResponse:
+            return .negativeResponse("7F")
+        case .malformed:
+            return .malformedResponse("Некорректный ответ 0100")
+        case .failed(let failure, _):
+            return failure
+        }
+    }
+
+    private func makeReport(
+        outcome: ELMInitializationOutcome,
+        adapterIdentification: String?,
+        protocolBefore: String?,
+        protocolAfter: String?,
+        ecuCommunication: ELMECUCommunicationResult,
+        steps: [ELMInitializationStep],
+        rawObdResponse: String?,
+        transcript: [ELMTranscriptEntry],
+        startedAt: Date
+    ) -> ELMInitializationReport {
+        ELMInitializationReport(
+            outcome: outcome,
+            adapterIdentification: adapterIdentification,
+            protocolBefore: protocolBefore,
+            protocolAfter: protocolAfter,
+            ecuCommunication: ecuCommunication,
+            steps: steps,
+            rawObdResponse: rawObdResponse,
+            transcript: transcript,
+            startedAt: startedAt,
+            finishedAt: Date()
+        )
     }
 
     func queuedCommandCount() -> Int {
@@ -266,6 +484,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         receiveBuffers.removeAll()
         preSendBuffers.removeAll()
         unsolicitedFrames.removeAll()
+        rawFrames.removeAll()
         activeSequence = 0
         publish(isConnected: false, status: "Подключение…")
 
@@ -619,6 +838,17 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     }
 
     private func handleFrameLocked(_ frame: String, command: String, id: UInt64) -> Bool {
+        if rawFrames.count >= maxRawFrames {
+            rawFrames.removeFirst(rawFrames.count - maxRawFrames + 1)
+        }
+        rawFrames.append(
+            ELMRawFrame(
+                sequence: pending?.sequence ?? activeSequence,
+                text: frame,
+                receivedAt: Date()
+            )
+        )
+
         switch ELMFrameClassifier.classify(frame, command: command) {
         case .completedResponse(let payload), .adapterInfo(let payload):
             resumeCommandLocked(id: id, .success(payload), startNext: false)
@@ -642,8 +872,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             resumeCommandLocked(id: id, .failure(ELMError.emptyResponse), startNext: false)
             return true
         case .searching, .busInitOK:
-            resumeCommandLocked(id: id, .failure(ELMError.noData), startNext: false)
-            return true
+            return false
         case .incompleteResponse:
             return false
         }

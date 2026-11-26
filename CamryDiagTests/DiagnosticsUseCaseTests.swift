@@ -2,13 +2,21 @@ import XCTest
 @testable import CamryDiag
 
 final class DiagnosticsUseCaseTests: XCTestCase {
-    func testConnectInitializesAdapterAndReturnsLog() async throws {
+    func testConnectInitializesAdapterAndReturnsTypedReport() async throws {
         let session = FakeDiagnosticSession()
-        session.setInitializeResult(.success(["ELM327 v1.5>", "OK>"]))
+        session.setInitializeResult(.success(ELMInitializationFixtures.successfulReport()))
 
-        let log = try await DiagnosticsUseCase(session: session).connect(host: "adapter.invalid", port: 35000)
+        let result = try await DiagnosticsUseCase(session: session).connect(
+            host: "adapter.invalid",
+            port: 35000
+        )
 
-        XCTAssertEqual(log.text, "ELM327 v1.5>\nOK>")
+        XCTAssertEqual(result.report.state, .initialized)
+        XCTAssertEqual(result.report.adapterIdentification, ELMInitializationFixtures.adapterIdentification)
+        XCTAssertEqual(result.report.protocolBefore, ELMInitializationFixtures.protocolDescription)
+        XCTAssertEqual(result.report.protocolAfter, ELMInitializationFixtures.protocolDescription)
+        XCTAssertEqual(result.report.ecuCommunication, .responded)
+        XCTAssertTrue(result.log.text.contains("0100: 4100BE3EA813>"))
         XCTAssertEqual(session.connectCalls.count, 1)
         XCTAssertEqual(session.connectCalls.first?.host, "adapter.invalid")
         XCTAssertEqual(session.connectCalls.first?.port, 35000)

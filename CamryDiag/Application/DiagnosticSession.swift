@@ -11,7 +11,7 @@ protocol DiagnosticSession: Sendable {
 
     func connect(host: String, port: UInt16) async throws
     func disconnect() async
-    func initialize() async throws -> [String]
+    func initialize() async throws -> ELMInitializationReport
     func send(_ command: String) async throws -> String
 }
 
@@ -36,8 +36,8 @@ final class ELMDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         await client.disconnect()
     }
 
-    func initialize() async throws -> [String] {
-        try await client.initialize()
+    func initialize() async throws -> ELMInitializationReport {
+        await client.initialize()
     }
 
     func send(_ command: String) async throws -> String {

@@ -184,3 +184,53 @@ enum OBDParser {
         return String(format: "%@%1X%1X%02X", prefix, digit1, digit2, low)
     }
 }
+
+enum OBDProbeClassification: Equatable, Sendable {
+    case valid
+    case noData
+    case negativeResponse
+    case malformedResponse
+    case emptyResponse
+    case multipleResponses
+}
+
+struct OBDProbeResult: Equatable, Sendable {
+    let classification: OBDProbeClassification
+    let rawResponse: String
+    let bitmapPayload: [UInt8]?
+}
+
+extension OBDParser {
+    static func classifySupportedPIDProbe(_ response: String) -> OBDProbeResult {
+        let stripped = response.replacingOccurrences(of: ">", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stripped.isEmpty else {
+            return OBDProbeResult(classification: .emptyResponse, rawResponse: response, bitmapPayload: nil)
+        }
+
+        do {
+            let bytes = try responseBytes(from: response)
+            if bytes.first == 0x7F {
+                return OBDProbeResult(classification: .negativeResponse, rawResponse: response, bitmapPayload: nil)
+            }
+            guard bytes.count >= 6, bytes[0] == 0x41, bytes[1] == 0x00 else {
+                return OBDProbeResult(classification: .malformedResponse, rawResponse: response, bitmapPayload: nil)
+            }
+            let payload = Array(bytes[2..<6])
+            return OBDProbeResult(classification: .valid, rawResponse: response, bitmapPayload: payload)
+        } catch let error as OBDParseError {
+            switch error {
+            case .noData:
+                return OBDProbeResult(classification: .noData, rawResponse: response, bitmapPayload: nil)
+            case .negativeResponse:
+                return OBDProbeResult(classification: .negativeResponse, rawResponse: response, bitmapPayload: nil)
+            case .multipleResponses:
+                return OBDProbeResult(classification: .multipleResponses, rawResponse: response, bitmapPayload: nil)
+            case .invalidHex, .incompleteResponse, .adapterError, .dtcCountMismatch:
+                return OBDProbeResult(classification: .malformedResponse, rawResponse: response, bitmapPayload: nil)
+            }
+        } catch {
+            return OBDProbeResult(classification: .malformedResponse, rawResponse: response, bitmapPayload: nil)
+        }
+    }
+}

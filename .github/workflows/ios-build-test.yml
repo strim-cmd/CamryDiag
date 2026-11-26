@@ -24,6 +24,8 @@ env:
   DERIVED_DATA_PATH: DerivedData
   RESULT_BUNDLE: TestResults.xcresult
   CI_BUNDLE_IDENTIFIER: ${{ vars.CAMRYDIAG_BUNDLE_IDENTIFIER }}
+  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DomainStateTests,ELMInitializationTests
+  EXPECTED_XCTEST_COUNT: 42
 
 jobs:
   build-and-test:
@@ -113,14 +115,8 @@ jobs:
       - name: Verify existing XCTest suites
         run: |
           set -euo pipefail
-          for suite in \
-            OBDParserFixtureTests \
-            ELMProtocolTests \
-            ELM327ClientQueueTests \
-            ELMEndpointValidatorTests \
-            DiagnosticsUseCaseTests \
-            DomainStateTests
-          do
+          IFS=',' read -ra suites <<< "$REQUIRED_XCTEST_SUITES"
+          for suite in "${suites[@]}"; do
             if ! grep -Rqs "class ${suite}: XCTestCase" CamryDiagTests; then
               echo "::error::Missing XCTest suite: $suite"
               exit 1
@@ -189,6 +185,7 @@ jobs:
             -only-testing:CamryDiagTests/ELMEndpointValidatorTests \
             -only-testing:CamryDiagTests/DiagnosticsUseCaseTests \
             -only-testing:CamryDiagTests/DomainStateTests \
+            -only-testing:CamryDiagTests/ELMInitializationTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CAMRYDIAG_DEVELOPMENT_TEAM= \
@@ -199,14 +196,34 @@ jobs:
         if: ${{ always() && steps.xctest.outcome == 'success' }}
         run: |
           set -euo pipefail
-          if grep -q 'No matching test cases were run' xctest.log; then
-            echo "::error::No matching XCTest cases were run."
-            exit 1
-          fi
-          if ! grep -Eq 'Executed [1-9][0-9]* test' xctest.log; then
-            echo "::error::XCTest log does not confirm that any tests executed."
-            exit 1
-          fi
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          with open("xctest.log", encoding="utf-8") as handle:
+              log = handle.read()
+
+          if "No matching test cases were run" in log:
+              print("::error::No matching XCTest cases were run.", file=sys.stderr)
+              sys.exit(1)
+
+          counts = [int(value) for value in re.findall(r"Executed (\d+) tests?", log)]
+          if not counts:
+              print("::error::XCTest log does not confirm that any tests executed.", file=sys.stderr)
+              sys.exit(1)
+
+          expected = int(os.environ["EXPECTED_XCTEST_COUNT"])
+          actual = max(counts)
+          if actual != expected:
+              print(f"::error::Expected {expected} executed tests, found {actual}.", file=sys.stderr)
+              sys.exit(1)
+
+          for suite in os.environ["REQUIRED_XCTEST_SUITES"].split(","):
+              if not re.search(r"Test Suite '" + re.escape(suite) + r"' passed", log):
+                  print(f"::error::XCTest suite did not pass: {suite}", file=sys.stderr)
+                  sys.exit(1)
+          PY
 
       - name: Upload build and XCTest logs
         if: ${{ always() }}

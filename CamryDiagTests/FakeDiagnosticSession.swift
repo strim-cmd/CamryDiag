@@ -7,7 +7,9 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
     private let subject = PassthroughSubject<DiagnosticConnectionState, Never>()
     private var responses: [String: Result<String, Error>] = [:]
     private var connectResult: Result<Void, Error> = .success(())
-    private var initializeResult: Result<[String], Error> = .success(["ELM327 v1.5>", "OK>"])
+    private var initializeResult: Result<ELMInitializationReport, Error> = .success(
+        ELMInitializationFixtures.successfulReport()
+    )
     private var observedConnectCalls: [(host: String, port: UInt16)] = []
     private var observedCommands: [String] = []
     private var observedDisconnectCount = 0
@@ -56,7 +58,7 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         lock.unlock()
     }
 
-    func setInitializeResult(_ result: Result<[String], Error>) {
+    func setInitializeResult(_ result: Result<ELMInitializationReport, Error>) {
         lock.lock()
         initializeResult = result
         lock.unlock()
@@ -76,7 +78,7 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         lock.unlock()
     }
 
-    func initialize() async throws -> [String] {
+    func initialize() async throws -> ELMInitializationReport {
         lock.lock()
         let result = initializeResult
         lock.unlock()

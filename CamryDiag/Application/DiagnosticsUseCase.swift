@@ -4,7 +4,7 @@ import Combine
 protocol DiagnosticsUseCaseProtocol: Sendable {
     var statePublisher: AnyPublisher<DiagnosticConnectionState, Never> { get }
 
-    func connect(host: String, port: UInt16) async throws -> DiagnosticLog
+    func connect(host: String, port: UInt16) async throws -> AdapterInitializationResult
     func disconnect() async
     func refreshLiveData() async throws -> LiveDataResult
     func readCodes() async throws -> DTCResult
@@ -21,11 +21,11 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
         self.session = session
     }
 
-    func connect(host: String, port: UInt16) async throws -> DiagnosticLog {
+    func connect(host: String, port: UInt16) async throws -> AdapterInitializationResult {
         do {
             try await session.connect(host: host, port: port)
-            let responses = try await session.initialize()
-            return DiagnosticLog(text: responses.joined(separator: "\n"))
+            let report = mapped(try await session.initialize())
+            return AdapterInitializationResult(report: report, log: log(from: report))
         } catch {
             throw mapped(error)
         }
@@ -69,6 +69,72 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
         } catch {
             throw mapped(error)
         }
+    }
+
+    private func mapped(_ report: ELMInitializationReport) -> AdapterInitializationReport {
+        let failure = report.outcome.failure.map { self.mapped($0) }
+        let state: AdapterInitializationState
+        switch report.outcome {
+        case .initialized:
+            state = .initialized
+        case .partiallyInitialized:
+            state = .partiallyInitialized(failure ?? .unknown("partial initialization"))
+        case .adapterError:
+            state = .adapterError(failure ?? .unknown("adapter initialization error"))
+        case .ecuCommunicationUnavailable:
+            state = .ecuCommunicationUnavailable(failure ?? .unknown("ECU communication unavailable"))
+        }
+
+        return AdapterInitializationReport(
+            state: state,
+            adapterIdentification: report.adapterIdentification,
+            protocolBefore: report.protocolBefore,
+            protocolAfter: report.protocolAfter,
+            ecuCommunication: mapped(report.ecuCommunication),
+            failure: failure,
+            transcript: report.transcript.map {
+                AdapterTranscriptEntry(command: $0.command, rawResponses: $0.rawResponses)
+            },
+            startedAt: report.startedAt,
+            finishedAt: report.finishedAt
+        )
+    }
+
+    private func mapped(_ failure: ELMInitializationFailure) -> AdapterInitializationFailure {
+        switch failure {
+        case .adapterTimeout(let message): return .adapterTimeout(message)
+        case .commandTimeout(let message): return .commandTimeout(message)
+        case .connectionFailure(let message): return .connectionFailure(message)
+        case .adapterRejected(let message): return .adapterRejected(message)
+        case .unableToConnect(let message): return .unableToConnect(message)
+        case .canError(let message): return .canError(message)
+        case .busInitError(let message): return .busInitError(message)
+        case .noData: return .noData
+        case .malformedResponse(let message): return .malformedResponse(message)
+        case .negativeResponse(let message): return .negativeResponse(message)
+        case .emptyResponse: return .emptyResponse
+        case .multipleResponses(let message): return .multipleResponses(message)
+        case .cancellation: return .cancellation
+        case .unknown(let message): return .unknown(message)
+        }
+    }
+
+    private func mapped(_ communication: ELMECUCommunicationResult) -> ECUCommunicationState {
+        switch communication {
+        case .notChecked: return .notChecked
+        case .responded: return .responded
+        case .noData: return .noData
+        case .negativeResponse: return .negativeResponse
+        case .malformed: return .malformed
+        case .failed(let failure, _): return .failed(mapped(failure))
+        }
+    }
+
+    private func log(from report: AdapterInitializationReport) -> DiagnosticLog {
+        let lines = report.transcript.map { entry in
+            "\(entry.command): \(entry.rawResponses.joined(separator: " | "))"
+        }
+        return DiagnosticLog(text: lines.joined(separator: "\n"))
     }
 
     private func mapped(_ error: Error) -> DiagnosticFailure {
