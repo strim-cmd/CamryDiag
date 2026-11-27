@@ -114,22 +114,20 @@ The workspace path and CI availability are superseded by “Current status” be
 - Actual CamryDiag absolute Windows path is not confirmed. Do not assume C:\\projects\\CamryDiag; inspect workspace.
 - Exact OpenCode version and installed agent filenames are unknown.
 
-## Current status — Stage 3.2 closeout (26.11.2026)
-STAGE 3.2 — GO / COMPLETED. Branch `opencode/setup`, HEAD `fa0d643a7d23cba74c001349b58482c4e9caa75e`, CI run `45872011030`: https://github.com/strim-cmd/CamryDiag/actions/runs/45872011030.
+## Current status — Stage 4.2 closeout (27.11.2026)
+STAGE 4.2 — GO / COMPLETED. Branch `opencode/setup`, HEAD `5f48f80fc0acf60bfa0da9a3affe63c56f4a8910`, CI run `45943205539`: https://github.com/strim-cmd/CamryDiag/actions/runs/45943205539.
 
 Confirmed CI evidence:
-- Build: PASS.
-- Simulator installation: PASS; no `MissingBundleID` or `MissingBundleExecutable`.
-- XCTest: PASS; 25 executed, 25 passed, 0 failed; skipped count was not separately reported in the text logs.
-- Suites: `OBDParserFixtureTests` 6/6, `ELMProtocolTests` 3/3, `ELM327ClientQueueTests` 5/5, `ELMEndpointValidatorTests` 3/3, `DiagnosticsUseCaseTests` 6/6, `DomainStateTests` 2/2.
+- Build for iOS Simulator: PASS.
+- XCTest: PASS; 63 executed, 63 passed, 0 failures.
+- Required suites: `DiagnosticsUseCaseTests` 6/6, `DomainStateTests` 3/3, `ELM327ClientQueueTests` 5/5, `ELMEndpointValidatorTests` 3/3, `ELMInitializationTests` 17/17, `ELMProtocolTests` 3/3, `OBDParserFixtureTests` 7/7, `PIDBitmapParserTests` 11/11, `PIDDiscoveryTests` 8/8.
+- CI gate `EXPECTED_XCTEST_COUNT` updated to 63.
 
-Caveat: the raw final `.app/Info.plist` was not uploaded as a CI artifact. Bundle metadata was confirmed indirectly via `ProcessInfoPlistFile` processing, AppIntents `--bundle-identifier`/`--binary-file` arguments, the linked `CamryDiag.app/CamryDiag` executable, successful simulator installation and successful test execution.
+Stage 4.1 was completed first with commits `30bdea3`, `128f03d`, `0437457`, `e2eeab2` and CI run `45895317822`: 42 tests, 0 failures. Stage 4.2 then added generic Mode 01 supported-PID discovery without Toyota-specific diagnostics.
 
-Actual implemented layers are `Core/Transport`, `Core/ELM327`, `Core/OBD`, `Domain`, `Application` and `Presentation`; no `Persistence` layer exists yet. Current read-only OBD-II support is limited to Mode 01 PIDs `010C`, `0105`, `010D` and Mode 03 stored DTCs. Supported-PID discovery is not implemented. No physical iPhone, Wi-Fi ELM327 or Camry validation has been reported.
+Implemented layers are `Core/Transport`, `Core/ELM327`, `Core/OBD`, `Domain`, `Application` and `Presentation`; no `Persistence` layer exists yet. Current read-only OBD-II support covers Mode 01 PIDs `010C`, `0105`, `010D`, generic supported-PID bitmap discovery (`0100`–`01E0`) and Mode 03 stored DTCs. Discovered PID support is held in a typed in-memory cache; live-data refresh skips only PIDs confirmed unsupported by a processed bitmap. No physical iPhone, Wi-Fi ELM327 or Camry validation has been reported.
 
-Stage 4 is documented only as a proposal in `CamryDiag_Master_Development_Roadmap.md`; Stage 4 implementation is not started.
-
-Technical backlog recorded, not fixed here: Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSession.swift`; AppIntents metadata warnings; Node.js 20 deprecation; XcodeGen version pinning; uploading final `.app/Info.plist` as a CI artifact; real ELM327/vehicle validation.
+Technical backlog recorded, not fixed here: Swift 6 concurrency warnings in fake transport/test code; AppIntents metadata warnings; Node.js 20 deprecation; XcodeGen version pinning; uploading final `.app/Info.plist` as a CI artifact; real ELM327/vehicle validation.
 
 Workspace path is confirmed as `C:\Users\<local-user>\Desktop\CamryDiag\CamryDiag`. macOS CI is available through GitHub Actions; availability of a user-controlled Mac for signing/installing on iPhone remains unconfirmed.
 
