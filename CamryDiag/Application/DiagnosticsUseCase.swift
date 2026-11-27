@@ -10,6 +10,7 @@ protocol DiagnosticsUseCaseProtocol: Sendable {
     func discoverSupportedPIDs() async -> PIDSupportResult
     func refreshLiveData() async throws -> LiveDataResult
     func readCodes() async -> DTCResult
+    func readFreezeFrame(frame: UInt8) async -> FreezeFrameResult
 }
 
 final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable {
@@ -218,6 +219,204 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
             readAt: startedAt,
             log: DiagnosticLog(text: lines.joined(separator: "\n"))
         )
+    }
+
+    func readFreezeFrame(frame: UInt8) async -> FreezeFrameResult {
+        let startedAt = Date()
+        var lines = ["Чтение freeze frame, кадр \(frame)."]
+
+        do {
+            let supportCommand = FreezeFrameCommand.make(pid: .supportedPIDs, frame: frame)
+            let supportResponse = try await sendFreezeFrame(
+                supportCommand,
+                pid: FreezeFramePID.supportedPIDs.rawValue,
+                frame: frame
+            )
+            let supportedPIDs = try FreezeFrameParser.supportedPIDs(from: supportResponse)
+            lines.append("\(supportCommand): \(supportResponse.rawResponse) → PID Mode 02: \(supportedPIDs.sorted().map { hex($0) }.joined(separator: ", "))")
+
+            let dtcCommand = FreezeFrameCommand.make(pid: .triggeringDTC, frame: frame)
+            let dtcResponse = try await sendFreezeFrame(
+                dtcCommand,
+                pid: FreezeFramePID.triggeringDTC.rawValue,
+                frame: frame
+            )
+            let dtc: DiagnosticCode?
+            do {
+                dtc = try FreezeFrameParser.triggeringDTC(from: dtcResponse)
+            } catch {
+                let state = freezeFrameState(from: error)
+                lines.append("\(dtcCommand): ошибка разбора DTC — \(freezeFrameStateDescription(state))")
+                return FreezeFrameResult(
+                    state: state,
+                    log: DiagnosticLog(text: lines.joined(separator: "\n")),
+                    readAt: startedAt
+                )
+            }
+            guard let dtc = dtc else {
+                let state = FreezeFrameReadState.noFrame(frame)
+                lines.append("\(dtcCommand): \(dtcResponse.rawResponse) → кадр не содержит DTC")
+                return FreezeFrameResult(
+                    state: state,
+                    log: DiagnosticLog(text: lines.joined(separator: "\n")),
+                    readAt: startedAt
+                )
+            }
+            lines.append("\(dtcCommand): \(dtcResponse.rawResponse) → \(dtc.code)")
+
+            var parameters: [OBDParameterID: FreezeFrameParameter] = [:]
+            for id in OBDParameterID.allCases {
+                guard let pid = FreezeFrameDecoder.pid(for: id),
+                      let mode02PID = FreezeFramePID(rawValue: pid),
+                      let metadata = OBDMetadataCatalog.metadata(for: id) else {
+                    continue
+                }
+                let supportStatus: FreezeFrameSupportStatus = supportedPIDs.contains(pid)
+                    ? .supported
+                    : .unsupported
+                if supportStatus == .unsupported {
+                    parameters[id] = FreezeFrameParameter(
+                        id: id,
+                        pid: pid,
+                        metadata: metadata,
+                        support: .unsupported,
+                        read: .notRead
+                    )
+                    lines.append("\(hex(pid)): не подтверждён в Mode 02 bitmap")
+                    continue
+                }
+
+                let command = FreezeFrameCommand.make(pid: mode02PID, frame: frame)
+                do {
+                    let response = try await sendFreezeFrame(
+                        command,
+                        pid: pid,
+                        frame: frame
+                    )
+                    let value = try FreezeFrameDecoder.decode(response)
+                    parameters[id] = FreezeFrameParameter(
+                        id: id,
+                        pid: pid,
+                        metadata: metadata,
+                        support: .supported,
+                        read: .success(value)
+                    )
+                    lines.append("\(command): \(response.rawResponse) → \(String(format: "%g", value.value)) \(value.unit ?? "")")
+                } catch {
+                    let readState = freezeFrameParameterState(from: error)
+                    parameters[id] = FreezeFrameParameter(
+                        id: id,
+                        pid: pid,
+                        metadata: metadata,
+                        support: .supported,
+                        read: readState
+                    )
+                    lines.append("\(command): ошибка чтения — \(error.localizedDescription)")
+                }
+            }
+
+            let snapshot = FreezeFrameSnapshot(
+                frame: frame,
+                dtc: dtc,
+                source: dtcResponse.source,
+                parameters: parameters,
+                supportedPIDs: supportedPIDs,
+                rawSupportResponse: supportResponse.rawResponse,
+                receivedAt: Date()
+            )
+            return FreezeFrameResult(
+                state: .success(snapshot),
+                log: DiagnosticLog(text: lines.joined(separator: "\n")),
+                readAt: startedAt
+            )
+        } catch {
+            let state = freezeFrameState(from: error)
+            lines.append("ошибка чтения — \(freezeFrameStateDescription(state))")
+            return FreezeFrameResult(
+                state: state,
+                log: DiagnosticLog(text: lines.joined(separator: "\n")),
+                readAt: startedAt
+            )
+        }
+    }
+
+    private func sendFreezeFrame(
+        _ command: String,
+        pid: UInt8,
+        frame: UInt8
+    ) async throws -> FreezeFrameParsedResponse {
+        _ = await session.takeUnsolicitedFrames(after: command)
+        do {
+            let response = try await session.send(command)
+            let additionalFrames = await session.takeUnsolicitedFrames(after: command)
+            return try FreezeFrameParser.parse(
+                responses: [response] + additionalFrames,
+                expectingPID: pid,
+                frame: frame
+            )
+        } catch {
+            _ = await session.takeUnsolicitedFrames(after: command)
+            throw error
+        }
+    }
+
+    private func freezeFrameState(from error: Error) -> FreezeFrameReadState {
+        if let decodeError = error as? FreezeFrameDecoderError {
+            return .failed(.invalidResponse(decodeError.localizedDescription))
+        }
+        if let decodeError = error as? OBDLiveDataDecoderError {
+            return .failed(.invalidResponse(decodeError.localizedDescription))
+        }
+        if let parseError = error as? FreezeFrameParseError {
+            switch parseError {
+            case .noData:
+                return .unavailable("NO DATA")
+            case .adapterError(let message):
+                return .failed(.adapter(message))
+            case .negativeResponse(let nrc):
+                if let nrc, [0x11, 0x22, 0x31].contains(nrc) {
+                    return .unavailable(parseError.localizedDescription)
+                }
+                return .failed(.invalidResponse(parseError.localizedDescription))
+            case .multipleResponses:
+                return .failed(.invalidResponse("несколько ответов ECU; ответы не объединены"))
+            case .malformed, .wrongService, .wrongPID, .wrongFrame, .invalidPayloadLength:
+                return .failed(.invalidResponse(parseError.localizedDescription))
+            }
+        }
+
+        switch dtcState(from: error) {
+        case .unavailable(let reason):
+            return .unavailable(reason)
+        case .failed(let failure):
+            return .failed(failure)
+        case .notRead, .reading, .empty, .success:
+            return .failed(.invalidResponse("непредвиденное состояние чтения"))
+        }
+    }
+
+    private func freezeFrameStateDescription(_ state: FreezeFrameReadState) -> String {
+        switch state {
+        case .notRead: return "не читалось"
+        case .reading: return "читается"
+        case .noFrame(let frame): return "кадр \(frame) отсутствует"
+        case .success(let snapshot):
+            let dtc = snapshot.dtc?.code ?? "—"
+            return "DTC \(dtc), параметров \(snapshot.parameters.count)"
+        case .unavailable(let reason): return "нет данных: \(reason)"
+        case .failed(let failure): return "ошибка: \(failure.localizedDescription)"
+        }
+    }
+
+    private func freezeFrameParameterState(from error: Error) -> FreezeFrameParameterReadState {
+        switch freezeFrameState(from: error) {
+        case .unavailable(let reason):
+            return .unavailable(reason)
+        case .failed(let failure):
+            return .failed(failure.localizedDescription)
+        case .notRead, .reading, .noFrame, .success:
+            return .failed(error.localizedDescription)
+        }
     }
 
     private func dtcState(from error: Error) -> DTCReadState {

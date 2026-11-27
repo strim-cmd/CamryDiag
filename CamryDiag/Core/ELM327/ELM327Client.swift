@@ -198,7 +198,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
     func send(_ command: String) async throws -> String {
         guard !command.isEmpty,
-              allowedCommands.contains(command),
+              allowedCommands.contains(command) || FreezeFrameCommand.isAllowed(command),
               command.unicodeScalars.allSatisfy({ $0.value < 0x80 && $0.value != 0x0D && $0.value != 0x0A }),
               let payload = (command + "\r").data(using: .ascii) else {
             throw ELMError.invalidCommand

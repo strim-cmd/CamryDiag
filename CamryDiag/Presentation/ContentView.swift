@@ -4,6 +4,7 @@ struct ContentView: View {
     @ObservedObject var viewModel: DiagnosticsViewModel
     @State private var host = ""
     @State private var port = ""
+    @State private var freezeFrameFrame = 0
 
     var body: some View {
         NavigationStack {
@@ -14,6 +15,7 @@ struct ContentView: View {
                     pidSupportCard
                     liveCard
                     diagnosticsCard
+                    freezeFrameCard
                     logCard
                 }
                 .padding()
@@ -174,6 +176,34 @@ struct ContentView: View {
                 .font(.caption).foregroundStyle(.secondary)
             Text("Ошибка поиска PID: \(viewModel.pidDiscoveryError)")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var freezeFrameCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Freeze frame").font(.headline)
+            Stepper("Кадр \(freezeFrameFrame)", value: $freezeFrameFrame, in: 0...255)
+            Button("Считать freeze frame") {
+                guard !viewModel.busy else { return }
+                Task { await viewModel.readFreezeFrame(frame: UInt8(freezeFrameFrame)) }
+            }
+            .buttonStyle(.bordered)
+            .disabled(!viewModel.isConnected || viewModel.busy)
+            Text(viewModel.freezeFrameStatusText())
+                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                ForEach(viewModel.freezeFrameParameters(), id: \.id) { parameter in
+                    metric(
+                        parameter.displayName,
+                        viewModel.freezeFrameValueText(for: parameter),
+                        parameter.unit ?? "—",
+                        viewModel.freezeFrameAvailabilityText(for: parameter)
+                    )
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()

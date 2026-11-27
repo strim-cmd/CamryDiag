@@ -155,7 +155,7 @@ enum DTCParser {
             guard high != 0 || low != 0 else {
                 throw DTCParseError.dtcCountMismatch(expected: declaredCount, actual: codes.count)
             }
-            codes.append(code(high: high, low: low, service: service))
+            codes.append(decodeDTC(high: high, low: low, service: service))
         }
 
         let padding = Array(payload.dropFirst(requiredLength))
@@ -174,7 +174,7 @@ enum DTCParser {
         return codes
     }
 
-    private static func code(high: UInt8, low: UInt8, service: DTCService) -> DiagnosticCode {
+    static func decodeDTC(high: UInt8, low: UInt8, service: DTCService) -> DiagnosticCode {
         let prefixes = ["P", "C", "B", "U"]
         let prefix = prefixes[Int((high & 0xC0) >> 6)]
         let digit1 = (high & 0x30) >> 4

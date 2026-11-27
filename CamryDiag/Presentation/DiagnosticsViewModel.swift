@@ -22,6 +22,7 @@ final class DiagnosticsViewModel: ObservableObject {
     @Published private(set) var pidSupportStatus = "Не определено"
     @Published private(set) var pidSupportedPIDs = "—"
     @Published private(set) var pidDiscoveryError = "—"
+    @Published private(set) var freezeFrameState: FreezeFrameReadState = .notRead
 
     private var initializationState: AdapterInitializationState = .notInitialized
     private let useCase: DiagnosticsUseCaseProtocol
@@ -113,6 +114,16 @@ final class DiagnosticsViewModel: ObservableObject {
         log = result.log.text
     }
 
+    func readFreezeFrame(frame: UInt8) async {
+        busy = true
+        defer { busy = false }
+
+        freezeFrameState = .reading
+        let result = await useCase.readFreezeFrame(frame: frame)
+        freezeFrameState = result.state
+        log = result.log.text
+    }
+
     func dtcCodes(for category: DTCCategory) -> [DiagnosticCode] {
         guard case .success(let codes) = dtcStates[category] ?? .notRead else { return [] }
         return codes
@@ -132,6 +143,48 @@ final class DiagnosticsViewModel: ObservableObject {
 
     func dtcSourceText(for code: DiagnosticCode) -> String {
         "Источник: \(code.source.displayText); режим: \(code.service.rawValue); код: \(code.code)"
+    }
+
+    func freezeFrameStatusText() -> String {
+        switch freezeFrameState {
+        case .notRead: return "Freeze frame ещё не считывался."
+        case .reading: return "Чтение freeze frame…"
+        case .noFrame(let frame): return "Кадр \(frame) не содержит сохранённых данных."
+        case .success(let snapshot):
+            let dtc = snapshot.dtc?.code ?? "—"
+            return "Кадр \(snapshot.frame), DTC \(dtc)."
+        case .unavailable(let reason): return "Нет данных freeze frame: \(reason)."
+        case .failed(let failure): return "Ошибка чтения freeze frame: \(failure.localizedDescription)"
+        }
+    }
+
+    func freezeFrameParameters() -> [FreezeFrameParameter] {
+        guard case .success(let snapshot) = freezeFrameState else { return [] }
+        return OBDParameterID.allCases.compactMap { snapshot.parameters[$0] }
+    }
+
+    func freezeFrameValueText(for parameter: FreezeFrameParameter) -> String {
+        guard let value = parameter.numericValue else {
+            switch parameter.read {
+            case .notRead: return "—"
+            case .success: return "—"
+            case .unavailable: return "Н/Д"
+            case .failed: return "Ошибка"
+            }
+        }
+        let unit = parameter.unit.map { " \($0)" } ?? ""
+        return "\(String(format: "%g", value))\(unit)"
+    }
+
+    func freezeFrameAvailabilityText(for parameter: FreezeFrameParameter) -> String {
+        switch parameter.availability {
+        case .supported: return "подтверждён"
+        case .unsupported: return "не поддерживается"
+        case .unknown: return "неизвестно"
+        case .notRead: return "не читалось"
+        case .unavailable(let reason): return reason
+        case .failed(let reason): return reason
+        }
     }
 
     private func applyInitialization(_ report: AdapterInitializationReport) {
@@ -226,6 +279,7 @@ final class DiagnosticsViewModel: ObservableObject {
         dtcStates = Dictionary(
             uniqueKeysWithValues: DTCCategory.allCases.map { ($0, DTCReadState.notRead) }
         )
+        freezeFrameState = .notRead
     }
 
     private func observe() {

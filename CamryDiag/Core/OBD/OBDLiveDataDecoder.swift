@@ -119,12 +119,32 @@ enum OBDLiveDataDecoder {
             )
         }
 
-        guard let payloadDecoder = payloadDecoders[metadata.id] else {
-            throw OBDLiveDataDecoderError.decoderNotImplemented(metadata.id.rawValue)
-        }
         let payload = Array(bytes.dropFirst(2))
-        let value = try payloadDecoder(payload)
+        let value = try decodePayload(metadata.id, from: payload)
+        try validateValue(value, for: metadata.id)
 
+        return OBDDecodedValue(
+            id: metadata.id,
+            value: value,
+            unit: metadata.standard.unit,
+            rawResponse: response,
+            rawBytes: bytes,
+            decoderID: decoderID,
+            decodedAt: date
+        )
+    }
+
+    static func decodePayload(_ id: OBDParameterID, from payload: [UInt8]) throws -> Double {
+        guard let decoder = payloadDecoders[id] else {
+            throw OBDLiveDataDecoderError.decoderNotImplemented(id.rawValue)
+        }
+        return try decoder(payload)
+    }
+
+    static func validateValue(_ value: Double, for id: OBDParameterID) throws {
+        guard let metadata = OBDMetadataCatalog.metadata(for: id) else {
+            throw OBDLiveDataDecoderError.metadataMissing(id.rawValue)
+        }
         if let minimum = metadata.standard.minimum, value < minimum {
             throw OBDLiveDataDecoderError.valueOutOfRange(
                 value: value,
@@ -139,16 +159,6 @@ enum OBDLiveDataDecoder {
                 maximum: maximum
             )
         }
-
-        return OBDDecodedValue(
-            id: metadata.id,
-            value: value,
-            unit: metadata.standard.unit,
-            rawResponse: response,
-            rawBytes: bytes,
-            decoderID: decoderID,
-            decodedAt: date
-        )
     }
 
     private static func mapped(_ error: OBDParseError) -> OBDLiveDataDecoderError {
