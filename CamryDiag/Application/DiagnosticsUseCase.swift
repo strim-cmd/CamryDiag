@@ -3,15 +3,18 @@ import Combine
 
 protocol DiagnosticsUseCaseProtocol: Sendable {
     var statePublisher: AnyPublisher<DiagnosticConnectionState, Never> { get }
+    var pidSupportCache: PIDSupportCache { get }
 
     func connect(host: String, port: UInt16) async throws -> AdapterInitializationResult
     func disconnect() async
+    func discoverSupportedPIDs() async -> PIDSupportResult
     func refreshLiveData() async throws -> LiveDataResult
     func readCodes() async throws -> DTCResult
 }
 
 final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable {
     private let session: DiagnosticSession
+    let pidSupportCache = PIDSupportCache()
 
     var statePublisher: AnyPublisher<DiagnosticConnectionState, Never> {
         session.statePublisher
@@ -22,10 +25,25 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
     }
 
     func connect(host: String, port: UInt16) async throws -> AdapterInitializationResult {
+        pidSupportCache.reset()
         do {
             try await session.connect(host: host, port: port)
             let report = mapped(try await session.initialize())
-            return AdapterInitializationResult(report: report, log: log(from: report))
+            let pidSupport: PIDSupportReport
+            if case .initialized = report.state {
+                pidSupport = (await discoverSupportedPIDs()).report
+            } else {
+                pidSupport = .notDiscovered
+            }
+            let combinedLog = DiagnosticLog(
+                text: [log(from: report).text, log(from: pidSupport).text]
+                    .joined(separator: "\n")
+            )
+            return AdapterInitializationResult(
+                report: report,
+                pidSupport: pidSupport,
+                log: combinedLog
+            )
         } catch {
             throw mapped(error)
         }
@@ -33,23 +51,112 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
 
     func disconnect() async {
         await session.disconnect()
+        pidSupportCache.reset()
+    }
+
+    func discoverSupportedPIDs() async -> PIDSupportResult {
+        let startedAt = Date()
+        var supported = Set<UInt8>()
+        var processed: [PIDRangeDiscovery] = []
+        var unconfirmed = OBDPIDRange.allCases.map(\.commandString)
+        var failure: PIDSupportFailure?
+        var shouldStop = false
+
+        pidSupportCache.update(
+            PIDSupportReport(
+                state: .discovering,
+                supportedPIDs: [],
+                processedRanges: [],
+                unconfirmedRanges: unconfirmed,
+                failure: nil,
+                discoveredAt: startedAt
+            )
+        )
+
+        for range in OBDPIDRange.allCases {
+            guard !shouldStop else { break }
+
+            let rawResponse: String
+            do {
+                rawResponse = try await session.send(range.commandString)
+            } catch {
+                failure = mappedPIDFailure(error, rawResponse: nil)
+                shouldStop = true
+                break
+            }
+
+            let bitmap: OBDPIDBitmap
+            do {
+                bitmap = try OBDParser.supportedPIDBitmap(rawResponse, for: range)
+            } catch {
+                failure = mappedPIDFailure(error, rawResponse: rawResponse)
+                shouldStop = true
+                break
+            }
+
+            supported.formUnion(bitmap.supportedPIDs)
+            processed.append(
+                PIDRangeDiscovery(
+                    command: range.commandString,
+                    firstPID: range.firstPID,
+                    lastPID: range.lastPID,
+                    status: .completed(hasNextRange: bitmap.hasNextRange),
+                    rawResponse: rawResponse
+                )
+            )
+            if !unconfirmed.isEmpty {
+                unconfirmed.removeFirst()
+            }
+            if !bitmap.hasNextRange {
+                shouldStop = true
+            }
+        }
+
+        let state: PIDSupportState
+        if processed.isEmpty {
+            state = .failed(failure ?? .unknown("Supported PID discovery did not run."))
+        } else if let failure {
+            state = .partiallyDiscovered(failure)
+        } else {
+            state = .completed
+        }
+
+        let report = PIDSupportReport(
+            state: state,
+            supportedPIDs: supported.sorted(),
+            processedRanges: processed,
+            unconfirmedRanges: unconfirmed,
+            failure: failure,
+            discoveredAt: startedAt
+        )
+        pidSupportCache.update(report)
+        return PIDSupportResult(report: report, log: log(from: report))
     }
 
     func refreshLiveData() async throws -> LiveDataResult {
         do {
-            let rpmResponse = try await session.send(OBDCommand.rpm.rawValue)
-            let coolantResponse = try await session.send(OBDCommand.coolant.rawValue)
-            let speedResponse = try await session.send(OBDCommand.speed.rawValue)
+            var rpmResponse: String?
+            if pidSupportCache.availability(for: 0x0C) != .unsupported {
+                rpmResponse = try await session.send(OBDCommand.rpm.rawValue)
+            }
+            var coolantResponse: String?
+            if pidSupportCache.availability(for: 0x05) != .unsupported {
+                coolantResponse = try await session.send(OBDCommand.coolant.rawValue)
+            }
+            var speedResponse: String?
+            if pidSupportCache.availability(for: 0x0D) != .unsupported {
+                speedResponse = try await session.send(OBDCommand.speed.rawValue)
+            }
             let snapshot = LiveDataSnapshot(
-                rpm: OBDParser.parseRPM(rpmResponse).map { Int($0) },
-                coolant: OBDParser.parseCoolant(coolantResponse),
-                speed: OBDParser.parseSpeed(speedResponse)
+                rpm: rpmResponse.flatMap { OBDParser.parseRPM($0).map { Int($0) } },
+                coolant: coolantResponse.flatMap(OBDParser.parseCoolant),
+                speed: speedResponse.flatMap(OBDParser.parseSpeed)
             )
             let log = DiagnosticLog(text: """
                 Данные обновлены.
-                \(OBDCommand.rpm.rawValue): \(rpmResponse)
-                \(OBDCommand.coolant.rawValue): \(coolantResponse)
-                \(OBDCommand.speed.rawValue): \(speedResponse)
+                \(OBDCommand.rpm.rawValue): \(rpmResponse ?? "запрос пропущен: PID 0C не подтверждён")
+                \(OBDCommand.coolant.rawValue): \(coolantResponse ?? "запрос пропущен: PID 05 не подтверждён")
+                \(OBDCommand.speed.rawValue): \(speedResponse ?? "запрос пропущен: PID 0D не подтверждён")
                 """)
             return LiveDataResult(snapshot: snapshot, log: log)
         } catch {
@@ -135,6 +242,80 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
             "\(entry.command): \(entry.rawResponses.joined(separator: " | "))"
         }
         return DiagnosticLog(text: lines.joined(separator: "\n"))
+    }
+
+    private func log(from report: PIDSupportReport) -> DiagnosticLog {
+        let supported = report.supportedPIDs
+            .map { String(format: "%02X", $0) }
+            .joined(separator: ", ")
+        let ranges = report.processedRanges.map { range in
+            "\(range.command): \(range.rawResponse ?? "—")"
+        }
+        let unconfirmed = report.unconfirmedRanges.joined(separator: ", ")
+        let lines = [
+            "Поиск PID: \(pidStateDescription(report.state))",
+            "Поддерживаемые PID: \(supported.isEmpty ? "—" : supported)",
+            "Неподтверждённые диапазоны: \(unconfirmed.isEmpty ? "—" : unconfirmed)"
+        ] + ranges + (report.failure.map { ["Ошибка поиска PID: \($0.description)"] } ?? [])
+        return DiagnosticLog(text: lines.joined(separator: "\n"))
+    }
+
+    private func pidStateDescription(_ state: PIDSupportState) -> String {
+        switch state {
+        case .notDiscovered: return "не выполнялся"
+        case .discovering: return "выполняется"
+        case .completed: return "завершён"
+        case .partiallyDiscovered(let failure): return "частично: \(failure.description)"
+        case .failed(let failure): return "ошибка: \(failure.description)"
+        }
+    }
+
+    private func mappedPIDFailure(_ error: Error, rawResponse: String?) -> PIDSupportFailure {
+        if let failure = error as? OBDPIDBitmapError {
+            switch failure {
+            case .noData: return .noData(rawResponse)
+            case .negativeResponse: return .negativeResponse(rawResponse)
+            case .emptyResponse: return .malformedResponse("пустой ответ адаптера")
+            case .multipleResponses: return .malformedResponse("несколько ответов ECU")
+            case .malformedResponse(let message): return .malformedResponse(message)
+            case .invalidLength(let count): return .malformedResponse("Некорректная длина bitmap: \(count) байт.")
+            case .wrongMode(let actual): return .wrongMode(actual: actual)
+            case .wrongPID(let expected, let actual):
+                return .wrongPID(expected: expected, actual: actual)
+            case .reservedContinuationSet: return .reservedContinuationSet
+            }
+        }
+
+        if let failure = error as? ELMError {
+            switch failure {
+            case .noData: return .noData(rawResponse)
+            case .negativeResponse: return .negativeResponse(rawResponse)
+            case .timeout(let message): return .timeout(message)
+            case .cancelled: return .cancellation
+            case .connectionFailed(let message): return .connection(message)
+            case .adapterError(let message): return .adapter(message)
+            case .multipleResponses: return .malformedResponse("несколько ответов ECU")
+            case .unexpectedResponse(let message): return .malformedResponse(message)
+            case .emptyResponse: return .malformedResponse("пустой ответ адаптера")
+            case .notConnected, .disconnected, .invalidAddress, .bufferOverflow:
+                return .connection(failure.localizedDescription)
+            case .invalidCommand, .commandInProgress, .queueFull, .connectInProgress:
+                return .adapter(failure.localizedDescription)
+            }
+        }
+
+        if let failure = error as? OBDParseError {
+            switch failure {
+            case .noData: return .noData(rawResponse)
+            case .negativeResponse: return .negativeResponse(rawResponse)
+            case .multipleResponses: return .malformedResponse("несколько ответов ECU")
+            case .adapterError(let message): return .adapter(message)
+            case .invalidHex, .incompleteResponse, .dtcCountMismatch:
+                return .malformedResponse(failure.localizedDescription)
+            }
+        }
+
+        return .unknown(error.localizedDescription)
     }
 
     private func mapped(_ error: Error) -> DiagnosticFailure {

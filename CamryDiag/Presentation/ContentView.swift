@@ -11,6 +11,7 @@ struct ContentView: View {
                 VStack(spacing: 16) {
                     vehicleCard
                     connectionCard
+                    pidSupportCard
                     liveCard
                     diagnosticsCard
                     logCard
@@ -128,6 +129,27 @@ struct ContentView: View {
             }
             Text("Очистка ошибок будет добавлена после проверки чтения и сохранения данных.")
                 .font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(.background, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var pidSupportCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Поддерживаемые PID").font(.headline)
+            Button("Определить PID") {
+                guard !viewModel.busy else { return }
+                Task { await viewModel.refreshPIDSupport() }
+            }
+            .buttonStyle(.bordered)
+            .disabled(!viewModel.isConnected || viewModel.busy)
+            Text("Поиск: \(viewModel.pidSupportStatus)")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("PID: \(viewModel.pidSupportedPIDs)")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Ошибка поиска PID: \(viewModel.pidDiscoveryError)")
+                .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()

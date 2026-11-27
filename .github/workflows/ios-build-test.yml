@@ -24,8 +24,8 @@ env:
   DERIVED_DATA_PATH: DerivedData
   RESULT_BUNDLE: TestResults.xcresult
   CI_BUNDLE_IDENTIFIER: ${{ vars.CAMRYDIAG_BUNDLE_IDENTIFIER }}
-  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DomainStateTests,ELMInitializationTests
-  EXPECTED_XCTEST_COUNT: 42
+  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DomainStateTests,ELMInitializationTests,PIDBitmapParserTests,PIDDiscoveryTests
+  EXPECTED_XCTEST_COUNT: 63
 
 jobs:
   build-and-test:
@@ -186,6 +186,8 @@ jobs:
             -only-testing:CamryDiagTests/DiagnosticsUseCaseTests \
             -only-testing:CamryDiagTests/DomainStateTests \
             -only-testing:CamryDiagTests/ELMInitializationTests \
+            -only-testing:CamryDiagTests/PIDBitmapParserTests \
+            -only-testing:CamryDiagTests/PIDDiscoveryTests \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CAMRYDIAG_DEVELOPMENT_TEAM= \

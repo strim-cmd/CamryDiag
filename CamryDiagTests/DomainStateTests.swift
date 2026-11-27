@@ -7,6 +7,12 @@ final class DomainStateTests: XCTestCase {
         XCTAssertNotEqual(DTCReadState.empty, .codes([DiagnosticCode(code: "P0133")]))
     }
 
+    func testPIDSupportStatesAreDistinct() {
+        XCTAssertNotEqual(PIDSupportState.notDiscovered, .discovering)
+        XCTAssertNotEqual(PIDSupportState.completed, .partiallyDiscovered(.noData(nil)))
+        XCTAssertNotEqual(PIDSupportState.failed(.noData(nil)), .partiallyDiscovered(.noData(nil)))
+    }
+
     func testDiagnosticFailureDescriptions() {
         XCTAssertEqual(
             DiagnosticFailure.notConnected.errorDescription,

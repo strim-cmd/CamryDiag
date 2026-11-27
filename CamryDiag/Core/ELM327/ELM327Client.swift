@@ -102,6 +102,13 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     private let maxRawFrames = 128
     private let allowedCommands: Set<String> = [
         OBDCommand.supportedPIDs.rawValue,
+        OBDCommand.supportedPIDs21To40.rawValue,
+        OBDCommand.supportedPIDs41To60.rawValue,
+        OBDCommand.supportedPIDs61To80.rawValue,
+        OBDCommand.supportedPIDs81ToA0.rawValue,
+        OBDCommand.supportedPIDsA1ToC0.rawValue,
+        OBDCommand.supportedPIDsC1ToE0.rawValue,
+        OBDCommand.supportedPIDsE1ToFF.rawValue,
         OBDCommand.rpm.rawValue,
         OBDCommand.coolant.rawValue,
         OBDCommand.speed.rawValue,

@@ -17,6 +17,9 @@ final class DiagnosticsViewModel: ObservableObject {
     @Published private(set) var protocolBefore = "—"
     @Published private(set) var protocolAfter = "—"
     @Published private(set) var initializationError = "—"
+    @Published private(set) var pidSupportStatus = "Не определено"
+    @Published private(set) var pidSupportedPIDs = "—"
+    @Published private(set) var pidDiscoveryError = "—"
 
     private var initializationState: AdapterInitializationState = .notInitialized
     private let useCase: DiagnosticsUseCaseProtocol
@@ -37,6 +40,7 @@ final class DiagnosticsViewModel: ObservableObject {
                 await useCase.disconnect()
                 resetDiagnostics()
                 resetInitialization()
+                resetPIDSupport()
                 log = "Соединение закрыто."
             } else {
                 guard let parsedPort = UInt16(port) else {
@@ -46,15 +50,37 @@ final class DiagnosticsViewModel: ObservableObject {
                 initializationStatus = "Инициализация…"
                 let result = try await useCase.connect(host: host, port: parsedPort)
                 applyInitialization(result.report)
+                applyPIDSupport(result.pidSupport)
                 log = result.log.text
             }
         } catch {
             resetDiagnostics()
+            resetPIDSupport()
             let failure = AdapterInitializationFailure.unknown(error.localizedDescription)
             applyInitializationState(.adapterError(failure))
             initializationError = failure.description
             log = error.localizedDescription
         }
+    }
+
+    func refreshPIDSupport() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+
+        applyPIDSupport(
+            PIDSupportReport(
+                state: .discovering,
+                supportedPIDs: [],
+                processedRanges: [],
+                unconfirmedRanges: [],
+                failure: nil,
+                discoveredAt: nil
+            )
+        )
+        let result = await useCase.discoverSupportedPIDs()
+        applyPIDSupport(result.report)
+        log = result.log.text
     }
 
     @MainActor
@@ -126,6 +152,28 @@ final class DiagnosticsViewModel: ObservableObject {
         protocolBefore = "—"
         protocolAfter = "—"
         initializationError = "—"
+    }
+
+    private func applyPIDSupport(_ report: PIDSupportReport) {
+        switch report.state {
+        case .notDiscovered:
+            pidSupportStatus = "Не определено"
+        case .discovering:
+            pidSupportStatus = "Поиск…"
+        case .completed:
+            pidSupportStatus = "Завершён"
+        case .partiallyDiscovered(let failure):
+            pidSupportStatus = "Частично: \(failure.description)"
+        case .failed(let failure):
+            pidSupportStatus = "Ошибка: \(failure.description)"
+        }
+        let values = report.supportedPIDs.map { String(format: "%02X", $0) }
+        pidSupportedPIDs = values.isEmpty ? "—" : values.joined(separator: ", ")
+        pidDiscoveryError = report.failure?.description ?? "—"
+    }
+
+    private func resetPIDSupport() {
+        applyPIDSupport(.notDiscovered)
     }
 
     private func resetDiagnostics() {

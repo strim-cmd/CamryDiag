@@ -49,6 +49,20 @@ final class OBDParserFixtureTests: XCTestCase {
         }
     }
 
+    func testPIDBitmapCaseFixtures() {
+        for fixture in OBDParserFixtures.pidBitmapCases {
+            let actual: Result<OBDPIDBitmap, OBDPIDBitmapError>
+            do {
+                actual = .success(try OBDParser.supportedPIDBitmap(fixture.response, for: fixture.range))
+            } catch let error as OBDPIDBitmapError {
+                actual = .failure(error)
+            } catch {
+                return XCTFail("\(fixture.name): unexpected error \(error)")
+            }
+            XCTAssertEqual(actual, fixture.expected, fixture.name)
+        }
+    }
+
     func testTruncatedRPMResponseDoesNotCrash() {
         XCTAssertNil(OBDParser.parseRPM("410C1A>"))
     }

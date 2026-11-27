@@ -50,6 +50,13 @@ enum OBDParserFixtures {
         let expected: Bool
     }
 
+    struct PIDBitmapCase: Sendable {
+        let name: String
+        let response: String
+        let range: OBDPIDRange
+        let expected: Result<OBDPIDBitmap, OBDPIDBitmapError>
+    }
+
     enum FixtureError: Error, LocalizedError, Sendable {
         case mismatch(String, String, String)
 
@@ -282,6 +289,181 @@ enum OBDParserFixtures {
         LimitCase(name: "oversized buffer", currentBytes: 9, chunkBytes: 2, limit: 10, expected: true)
     ]
 
+    static let pidBitmapCases: [PIDBitmapCase] = [
+        PIDBitmapCase(
+            name: "range 00 standard bitmap",
+            response: "4100BE1FA813>",
+            range: .range00,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .range00,
+                    bytes: [0x41, 0x00, 0xBE, 0x1F, 0xA8, 0x13],
+                    supportedPIDs: [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x13, 0x15, 0x1C, 0x1F, 0x20],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range 00 stage 4.1 bitmap",
+            response: "4100BE3EA813>",
+            range: .range00,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .range00,
+                    bytes: [0x41, 0x00, 0xBE, 0x3E, 0xA8, 0x13],
+                    supportedPIDs: [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x11, 0x13, 0x15, 0x1C, 0x1F, 0x20],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range 20 with continuation",
+            response: "412020000001>",
+            range: .range20,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .range20,
+                    bytes: [0x41, 0x20, 0x20, 0x00, 0x00, 0x01],
+                    supportedPIDs: [0x23, 0x40],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range 40 without continuation",
+            response: "414040000000>",
+            range: .range40,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .range40,
+                    bytes: [0x41, 0x40, 0x40, 0x00, 0x00, 0x00],
+                    supportedPIDs: [0x42],
+                    hasNextRange: false
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range 60 with continuation",
+            response: "416000000001>",
+            range: .range60,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .range60,
+                    bytes: [0x41, 0x60, 0x00, 0x00, 0x00, 0x01],
+                    supportedPIDs: [0x80],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range 80 with continuation",
+            response: "418000000001>",
+            range: .range80,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .range80,
+                    bytes: [0x41, 0x80, 0x00, 0x00, 0x00, 0x01],
+                    supportedPIDs: [0xA0],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range A0 with continuation",
+            response: "41A000000001>",
+            range: .rangeA0,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .rangeA0,
+                    bytes: [0x41, 0xA0, 0x00, 0x00, 0x00, 0x01],
+                    supportedPIDs: [0xC0],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range C0 with continuation",
+            response: "41C000000001>",
+            range: .rangeC0,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .rangeC0,
+                    bytes: [0x41, 0xC0, 0x00, 0x00, 0x00, 0x01],
+                    supportedPIDs: [0xE0],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "range E0 all zero",
+            response: "41E000000000>",
+            range: .rangeE0,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .rangeE0,
+                    bytes: [0x41, 0xE0, 0x00, 0x00, 0x00, 0x00],
+                    supportedPIDs: [],
+                    hasNextRange: false
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "spaced range 00 bitmap",
+            response: "41 00 BE 1F A8 13>",
+            range: .range00,
+            expected: .success(
+                OBDPIDBitmap(
+                    range: .range00,
+                    bytes: [0x41, 0x00, 0xBE, 0x1F, 0xA8, 0x13],
+                    supportedPIDs: [0x01, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x13, 0x15, 0x1C, 0x1F, 0x20],
+                    hasNextRange: true
+                )
+            )
+        ),
+        PIDBitmapCase(
+            name: "wrong response PID",
+            response: "412000000000>",
+            range: .range00,
+            expected: .failure(.wrongPID(expected: 0x00, actual: 0x20))
+        ),
+        PIDBitmapCase(
+            name: "truncated bitmap",
+            response: "4100BE1FA8>",
+            range: .range00,
+            expected: .failure(.invalidLength(5))
+        ),
+        PIDBitmapCase(
+            name: "oversized bitmap",
+            response: "4100BE1FA81300>",
+            range: .range00,
+            expected: .failure(.invalidLength(7))
+        ),
+        PIDBitmapCase(
+            name: "negative response",
+            response: "7F0111>",
+            range: .range00,
+            expected: .failure(.negativeResponse)
+        ),
+        PIDBitmapCase(
+            name: "no data",
+            response: "NO DATA>",
+            range: .range00,
+            expected: .failure(.noData)
+        ),
+        PIDBitmapCase(
+            name: "final range reserved bit",
+            response: "41E000000001>",
+            range: .rangeE0,
+            expected: .failure(.reservedContinuationSet)
+        ),
+        PIDBitmapCase(
+            name: "wrong mode",
+            response: "4200BE1FA813>",
+            range: .range00,
+            expected: .failure(.wrongMode(actual: 0x42))
+        )
+    ]
+
     static func verify() throws {
         for fixture in byteCases {
             let actual: Result<[UInt8], OBDParseError>
@@ -365,6 +547,20 @@ enum OBDParserFixtures {
                 chunkBytes: fixture.chunkBytes,
                 limit: fixture.limit
             )
+            guard actual == fixture.expected else {
+                throw FixtureError.mismatch(fixture.name, String(describing: actual), String(describing: fixture.expected))
+            }
+        }
+
+        for fixture in pidBitmapCases {
+            let actual: Result<OBDPIDBitmap, OBDPIDBitmapError>
+            do {
+                actual = .success(try OBDParser.supportedPIDBitmap(fixture.response, for: fixture.range))
+            } catch let error as OBDPIDBitmapError {
+                actual = .failure(error)
+            } catch {
+                actual = .failure(.malformedResponse(String(describing: error)))
+            }
             guard actual == fixture.expected else {
                 throw FixtureError.mismatch(fixture.name, String(describing: actual), String(describing: fixture.expected))
             }

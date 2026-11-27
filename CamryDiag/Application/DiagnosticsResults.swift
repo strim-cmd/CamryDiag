@@ -6,6 +6,12 @@ struct DiagnosticLog: Equatable, Sendable {
 
 struct AdapterInitializationResult: Equatable, Sendable {
     let report: AdapterInitializationReport
+    let pidSupport: PIDSupportReport
+    let log: DiagnosticLog
+}
+
+struct PIDSupportResult: Equatable, Sendable {
+    let report: PIDSupportReport
     let log: DiagnosticLog
 }
 
