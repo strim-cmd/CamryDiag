@@ -92,28 +92,40 @@ final class OBDLiveDataDecoderTests: XCTestCase {
         XCTAssertEqual(decoded.value, 255)
     }
 
-    func testValueOutsideRangeRejected() {
-        let base = OBDMetadataCatalog.metadata(for: .engineRPM)!
-        let metadata = OBDPIDMetadata(
-            id: base.id,
-            standard: OBDStandardDefinition(
-                service: base.standard.service,
-                pid: base.standard.pid,
-                payloadByteCount: base.standard.payloadByteCount,
-                unit: base.standard.unit,
-                minimum: 0,
-                maximum: 1000,
-                formula: base.standard.formula,
-                specification: "synthetic fixture"
-            ),
-            technical: base.technical,
-            presentation: base.presentation
-        )
+    func testValueOutsideRangeRejected() throws {
+        let upperBoundMetadata = rpmMetadata(minimum: 0, maximum: 1000)
 
-        XCTAssertThrowsError(try OBDLiveDataDecoder.decode(metadata: metadata, from: "410C1AF8>")) { error in
+        XCTAssertThrowsError(
+            try OBDLiveDataDecoder.decode(metadata: upperBoundMetadata, from: "410C1AF8>")
+        ) { error in
             XCTAssertEqual(
                 error as? OBDLiveDataDecoderError,
                 .valueOutOfRange(value: 1726, minimum: 0, maximum: 1000)
+            )
+        }
+
+        let catalogDecoded = try OBDLiveDataDecoder.decode(.engineRPM, from: "410C1AF8>")
+        XCTAssertEqual(catalogDecoded.value, 1726)
+
+        let accepted = try OBDLiveDataDecoder.decode(metadata: upperBoundMetadata, from: "410C07D0>")
+        XCTAssertEqual(accepted.value, 500)
+
+        let lowerBoundMetadata = rpmMetadata(minimum: 2000, maximum: 20_000)
+        XCTAssertThrowsError(
+            try OBDLiveDataDecoder.decode(metadata: lowerBoundMetadata, from: "410C0000>")
+        ) { error in
+            XCTAssertEqual(
+                error as? OBDLiveDataDecoderError,
+                .valueOutOfRange(value: 0, minimum: 2000, maximum: 20_000)
+            )
+        }
+
+        XCTAssertThrowsError(
+            try OBDLiveDataDecoder.decode(metadata: upperBoundMetadata, from: "410C1A>")
+        ) { error in
+            XCTAssertEqual(
+                error as? OBDLiveDataDecoderError,
+                .invalidPayloadLength(expected: 4, actual: 3)
             )
         }
     }
@@ -155,6 +167,25 @@ final class OBDLiveDataDecoderTests: XCTestCase {
                 .decoderNotImplemented("synthetic fixture")
             )
         }
+    }
+
+    private func rpmMetadata(minimum: Double, maximum: Double) -> OBDPIDMetadata {
+        let base = OBDMetadataCatalog.metadata(for: .engineRPM)!
+        return OBDPIDMetadata(
+            id: base.id,
+            standard: OBDStandardDefinition(
+                service: base.standard.service,
+                pid: base.standard.pid,
+                payloadByteCount: base.standard.payloadByteCount,
+                unit: base.standard.unit,
+                minimum: minimum,
+                maximum: maximum,
+                formula: base.standard.formula,
+                specification: "synthetic fixture"
+            ),
+            technical: base.technical,
+            presentation: base.presentation
+        )
     }
 
     private func assertDecoderError(

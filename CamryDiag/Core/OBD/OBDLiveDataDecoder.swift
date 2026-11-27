@@ -121,7 +121,7 @@ enum OBDLiveDataDecoder {
 
         let payload = Array(bytes.dropFirst(2))
         let value = try decodePayload(metadata.id, from: payload)
-        try validateValue(value, for: metadata.id)
+        try validateValue(value, for: metadata)
 
         return OBDDecodedValue(
             id: metadata.id,
@@ -141,10 +141,7 @@ enum OBDLiveDataDecoder {
         return try decoder(payload)
     }
 
-    static func validateValue(_ value: Double, for id: OBDParameterID) throws {
-        guard let metadata = OBDMetadataCatalog.metadata(for: id) else {
-            throw OBDLiveDataDecoderError.metadataMissing(id.rawValue)
-        }
+    static func validateValue(_ value: Double, for metadata: OBDPIDMetadata) throws {
         if let minimum = metadata.standard.minimum, value < minimum {
             throw OBDLiveDataDecoderError.valueOutOfRange(
                 value: value,

@@ -56,7 +56,7 @@ enum FreezeFrameDecoder {
         }
 
         let value = try OBDLiveDataDecoder.decodePayload(id, from: response.payload)
-        try OBDLiveDataDecoder.validateValue(value, for: id)
+        try OBDLiveDataDecoder.validateValue(value, for: metadata)
         let decoded = OBDDecodedValue(
             id: id,
             value: value,
