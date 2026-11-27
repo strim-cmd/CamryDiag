@@ -131,6 +131,11 @@ Technical backlog recorded, not fixed here: Swift 6 concurrency warnings in fake
 
 Workspace path is confirmed as `C:\Users\<local-user>\Desktop\CamryDiag\CamryDiag`. macOS CI is available through GitHub Actions; availability of a user-controlled Mac for signing/installing on iPhone remains unconfirmed.
 
+## Current work — Stage 4.3 closeout pending CI (27.11.2026)
+Stage 4.3 adds typed PID availability/read state, centralized metadata for `010C`, `0105`, `010D`, an extensible decoder with strict response validation, and Presentation binding to typed readings. Live-data errors are per-PID; confirmed unsupported PIDs are skipped; cache support state is not downgraded by NO DATA, timeout or malformed responses.
+
+Local static checks only: `git diff --check` clean; UTF-8 source check clean; 97 XCTest functions found across the 12 required suites, matching workflow `EXPECTED_XCTEST_COUNT`. No native build/test command is available locally. Full CI must verify the pushed commit before Stage 4.3 is accepted. On-device Logging was added to the roadmap as a mandatory gate before Stage 4.7, but is not implemented.
+
 ## Immediate next actions (historical, from initial handoff)
 1. Inspect current workspace and report actual path.
 2. Check root files, source tree, .opencode/agents/.

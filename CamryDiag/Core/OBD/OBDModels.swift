@@ -111,21 +111,21 @@ enum OBDParser {
     }
 
     static func parseRPM(_ response: String) -> Double? {
-        guard let b = try? serviceBytes(0x41, from: response),
-              b.count == 4, b[1] == 0x0C else { return nil }
-        return Double(Int(b[2]) * 256 + Int(b[3])) / 4.0
+        try? OBDLiveDataDecoder.decode(.engineRPM, from: response).value
     }
 
     static func parseCoolant(_ response: String) -> Int? {
-        guard let b = try? serviceBytes(0x41, from: response),
-              b.count == 3, b[1] == 0x05 else { return nil }
-        return Int(b[2]) - 40
+        guard let decoded = try? OBDLiveDataDecoder.decode(.coolantTemperature, from: response) else {
+            return nil
+        }
+        return Int(decoded.value)
     }
 
     static func parseSpeed(_ response: String) -> Int? {
-        guard let b = try? serviceBytes(0x41, from: response),
-              b.count == 3, b[1] == 0x0D else { return nil }
-        return Int(b[2])
+        guard let decoded = try? OBDLiveDataDecoder.decode(.vehicleSpeed, from: response) else {
+            return nil
+        }
+        return Int(decoded.value)
     }
 
     static func parseDTCCodes(_ response: String) throws -> [String] {

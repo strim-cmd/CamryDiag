@@ -134,34 +134,57 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
     }
 
     func refreshLiveData() async throws -> LiveDataResult {
-        do {
-            var rpmResponse: String?
-            if pidSupportCache.availability(for: 0x0C) != .unsupported {
-                rpmResponse = try await session.send(OBDCommand.rpm.rawValue)
+        var readings: [OBDParameterID: PIDParameterReading] = [:]
+        var lines = ["Данные обновлены."]
+
+        for metadata in OBDMetadataCatalog.implemented {
+            let support = pidSupportCache.supportStatus(for: metadata.standard.pid)
+            let command = metadata.technical.command
+            let reading: PIDParameterReading
+
+            switch support {
+            case .unsupported:
+                let reason = "PID \(hex(metadata.standard.pid)) подтверждён как неподдерживаемый; запрос пропущен."
+                reading = PIDParameterReading(
+                    id: metadata.id,
+                    metadata: metadata,
+                    support: support,
+                    read: .unavailable(reason)
+                )
+                lines.append("\(command): \(reason)")
+            case .supported, .unknown, .notDiscovered, .discoveryIncomplete:
+                do {
+                    let response = try await session.send(command)
+                    let decoded = try OBDLiveDataDecoder.decode(metadata: metadata, from: response)
+                    reading = PIDParameterReading(
+                        id: metadata.id,
+                        metadata: metadata,
+                        support: support,
+                        read: .value(decoded)
+                    )
+                    lines.append("\(command): \(response) → \(String(format: "%g", decoded.value)) \(decoded.unit ?? "")")
+                } catch {
+                    let reason = pidReadFailureDescription(error)
+                    reading = PIDParameterReading(
+                        id: metadata.id,
+                        metadata: metadata,
+                        support: support,
+                        read: .readError(reason)
+                    )
+                    lines.append("\(command): ошибка чтения — \(reason)")
+                }
             }
-            var coolantResponse: String?
-            if pidSupportCache.availability(for: 0x05) != .unsupported {
-                coolantResponse = try await session.send(OBDCommand.coolant.rawValue)
-            }
-            var speedResponse: String?
-            if pidSupportCache.availability(for: 0x0D) != .unsupported {
-                speedResponse = try await session.send(OBDCommand.speed.rawValue)
-            }
-            let snapshot = LiveDataSnapshot(
-                rpm: rpmResponse.flatMap { OBDParser.parseRPM($0).map { Int($0) } },
-                coolant: coolantResponse.flatMap(OBDParser.parseCoolant),
-                speed: speedResponse.flatMap(OBDParser.parseSpeed)
-            )
-            let log = DiagnosticLog(text: """
-                Данные обновлены.
-                \(OBDCommand.rpm.rawValue): \(rpmResponse ?? "запрос пропущен: PID 0C не подтверждён")
-                \(OBDCommand.coolant.rawValue): \(coolantResponse ?? "запрос пропущен: PID 05 не подтверждён")
-                \(OBDCommand.speed.rawValue): \(speedResponse ?? "запрос пропущен: PID 0D не подтверждён")
-                """)
-            return LiveDataResult(snapshot: snapshot, log: log)
-        } catch {
-            throw mapped(error)
+
+            readings[metadata.id] = reading
         }
+
+        let snapshot = LiveDataSnapshot(
+            rpm: intValue(.engineRPM, in: readings),
+            coolant: intValue(.coolantTemperature, in: readings),
+            speed: intValue(.vehicleSpeed, in: readings),
+            parameters: readings
+        )
+        return LiveDataResult(snapshot: snapshot, log: DiagnosticLog(text: lines.joined(separator: "\n")))
     }
 
     func readCodes() async throws -> DTCResult {
@@ -235,6 +258,25 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
         case .malformed: return .malformed
         case .failed(let failure, _): return .failed(mapped(failure))
         }
+    }
+
+    private func hex(_ value: UInt8) -> String {
+        String(format: "%02X", value)
+    }
+
+    private func intValue(
+        _ id: OBDParameterID,
+        in readings: [OBDParameterID: PIDParameterReading]
+    ) -> Int? {
+        guard let value = readings[id]?.numericValue else { return nil }
+        return Int(value)
+    }
+
+    private func pidReadFailureDescription(_ error: Error) -> String {
+        if let failure = error as? OBDLiveDataDecoderError {
+            return failure.localizedDescription
+        }
+        return error.localizedDescription
     }
 
     private func log(from report: AdapterInitializationReport) -> DiagnosticLog {

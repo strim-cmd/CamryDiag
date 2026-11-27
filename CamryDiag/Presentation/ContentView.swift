@@ -86,21 +86,42 @@ struct ContentView: View {
                 }
                     .disabled(!viewModel.isConnected || viewModel.busy)
             }
-            HStack(spacing: 10) {
-                metric("Обороты", viewModel.rpm, "об/мин")
-                metric("ОЖ", viewModel.coolant, "°C")
-                metric("Скорость", viewModel.speed, "км/ч")
+            if viewModel.parameterReadings.isEmpty {
+                HStack(spacing: 10) {
+                    metric("Обороты", viewModel.rpm, "об/мин", "—")
+                    metric("ОЖ", viewModel.coolant, "°C", "—")
+                    metric("Скорость", viewModel.speed, "км/ч", "—")
+                }
+            } else {
+                HStack(spacing: 10) {
+                    ForEach(OBDParameterID.allCases, id: \.self) { id in
+                        if let reading = viewModel.parameterReadings[id] {
+                            metric(
+                                reading.metadata.presentation.displayName,
+                                viewModel.displayValue(for: reading),
+                                reading.metadata.standard.unit ?? "—",
+                                viewModel.availabilityText(for: reading)
+                            )
+                        }
+                    }
+                }
             }
         }
         .padding()
         .background(.background, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private func metric(_ title: String, _ value: String, _ unit: String) -> some View {
+    private func metric(
+        _ title: String,
+        _ value: String,
+        _ unit: String,
+        _ availability: String
+    ) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.title2.bold()).minimumScaleFactor(0.6).lineLimit(1)
             Text(unit).font(.caption2).foregroundStyle(.secondary)
+            Text(availability).font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

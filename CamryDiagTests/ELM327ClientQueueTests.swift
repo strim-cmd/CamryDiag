@@ -124,6 +124,22 @@ final class ELM327ClientQueueTests: XCTestCase {
         }
     }
 
+    func testForbiddenCommandsRemainBlocked() async throws {
+        let client = ELM327Client(transport: FakeELMTransport())
+        for command in ["04", "08", "2F", "ATCR"] {
+            do {
+                _ = try await client.send(command)
+                XCTFail("Expected \(command) to be rejected")
+            } catch let error as ELMError {
+                guard case .invalidCommand = error else {
+                    return XCTFail("Expected invalidCommand for \(command), got \(error)")
+                }
+            } catch {
+                return XCTFail("Expected ELMError.invalidCommand for \(command), got \(error)")
+            }
+        }
+    }
+
     private func waitUntil(timeout: TimeInterval = 1.0, condition: () async -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {

@@ -55,12 +55,6 @@ struct PIDRangeDiscovery: Equatable, Sendable {
     let rawResponse: String?
 }
 
-enum PIDAvailability: Equatable, Sendable {
-    case supported
-    case unsupported
-    case unknown
-}
-
 struct PIDSupportReport: Equatable, Sendable {
     let state: PIDSupportState
     let supportedPIDs: [UInt8]
@@ -78,15 +72,33 @@ struct PIDSupportReport: Equatable, Sendable {
         discoveredAt: nil
     )
 
-    func availability(for pid: UInt8) -> PIDAvailability {
-        guard let range = processedRanges.first(where: { $0.firstPID <= pid && pid <= $0.lastPID }) else {
-            return .unknown
+    func supportStatus(for pid: UInt8) -> PIDSupportStatus {
+        let isProcessed = processedRanges.contains { range in
+            pid >= range.firstPID && pid <= range.lastPID
         }
-        switch range.status {
-        case .completed:
+        if isProcessed {
             return supportedPIDs.contains(pid) ? .supported : .unsupported
-        case .noData, .failed:
+        }
+
+        let isUnconfirmed = unconfirmedRanges.contains { command in
+            guard let range = OBDPIDRange.allCases.first(where: { $0.commandString == command }) else {
+                return false
+            }
+            return range.contains(pid)
+        }
+        if isUnconfirmed { return .unknown }
+
+        switch state {
+        case .notDiscovered, .discovering:
+            return .notDiscovered
+        case .partiallyDiscovered(let failure), .failed(let failure):
+            return .discoveryIncomplete(failure)
+        case .completed:
             return .unknown
         }
+    }
+
+    func availability(for pid: UInt8) -> PIDAvailability {
+        supportStatus(for: pid).availability
     }
 }

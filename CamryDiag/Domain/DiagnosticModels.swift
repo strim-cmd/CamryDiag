@@ -16,6 +16,19 @@ struct LiveDataSnapshot: Equatable, Sendable {
     let rpm: Int?
     let coolant: Int?
     let speed: Int?
+    let parameters: [OBDParameterID: PIDParameterReading]
+
+    init(
+        rpm: Int?,
+        coolant: Int?,
+        speed: Int?,
+        parameters: [OBDParameterID: PIDParameterReading] = [:]
+    ) {
+        self.rpm = rpm
+        self.coolant = coolant
+        self.speed = speed
+        self.parameters = parameters
+    }
 }
 
 enum DTCReadState: Equatable, Sendable {

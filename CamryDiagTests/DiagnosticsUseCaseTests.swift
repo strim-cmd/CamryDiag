@@ -30,7 +30,10 @@ final class DiagnosticsUseCaseTests: XCTestCase {
 
         let result = try await DiagnosticsUseCase(session: session).refreshLiveData()
 
-        XCTAssertEqual(result.snapshot, LiveDataSnapshot(rpm: 1726, coolant: 16, speed: 60))
+        XCTAssertEqual(result.snapshot.rpm, 1726)
+        XCTAssertEqual(result.snapshot.coolant, 16)
+        XCTAssertEqual(result.snapshot.speed, 60)
+        XCTAssertEqual(result.snapshot.parameters.count, 3)
         XCTAssertEqual(session.sentCommands, ["010C", "0105", "010D"])
     }
 

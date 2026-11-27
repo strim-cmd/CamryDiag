@@ -683,4 +683,12 @@ Stage 4 не добавляет Mode 04, очистку DTC, сброс readines
 5. Stage 4.4 — DTC services `03`, `07`, `0A` and explicit read states.
 6. Stage 4.5 — conditional Mode 02 freeze frame.
 7. Stage 4.6 — structured diagnostic report model, без clear/reset.
-8. Stage 4.7 — hardware validation checklist и реальные capture только после отдельного разрешения.
+8. On-device Logging — обязательный gate перед Stage 4.7; локальная запись логов на iPhone без выхода в сеть:
+   1. События подключения/отключения и состояние диагностической сессии.
+   2. Команды ELM327, необработанные ответы и временные метки.
+   3. Результаты парсинга, discovery-события, ошибки транспорта и протокола.
+   4. Просмотр и экспорт через стандартный iOS Share Sheet.
+   5. Ограничение размера и срока хранения, очистка логов.
+   6. Никаких паролей, секретов и ненужных персональных данных; print/debug сообщения не считаются реализацией.
+   7. Текущие точки событий: `DiagnosticSession.connect/disconnect/initialize/send`, `ELM327Client` transcript и ошибки, `PIDSupportCache/PIDSupportReport`, `OBDLiveDataDecoder`, `DiagnosticsUseCase` log builders, `DiagnosticsViewModel.log`.
+9. Stage 4.7 — hardware validation checklist и реальные capture только после отдельного разрешения и после прохождения On-device Logging gate.

@@ -8,6 +8,7 @@ final class DiagnosticsViewModel: ObservableObject {
     @Published private(set) var rpm = "—"
     @Published private(set) var coolant = "—"
     @Published private(set) var speed = "—"
+    @Published private(set) var parameterReadings: [OBDParameterID: PIDParameterReading] = [:]
     @Published private(set) var dtcState: DTCReadState = .notRead
     @Published private(set) var codes: [String] = []
     @Published private(set) var log = "Готово к подключению."
@@ -91,9 +92,7 @@ final class DiagnosticsViewModel: ObservableObject {
 
         do {
             let result = try await useCase.refreshLiveData()
-            rpm = result.snapshot.rpm.map { String($0) } ?? "Н/Д"
-            coolant = result.snapshot.coolant.map { String($0) } ?? "Н/Д"
-            speed = result.snapshot.speed.map { String($0) } ?? "Н/Д"
+            applyLiveData(result.snapshot)
             log = result.log.text
         } catch {
             log = error.localizedDescription
@@ -154,6 +153,34 @@ final class DiagnosticsViewModel: ObservableObject {
         initializationError = "—"
     }
 
+    func displayValue(for reading: PIDParameterReading) -> String {
+        switch reading.read {
+        case .notRequested: return "—"
+        case .value(let decoded): return String(format: "%g", decoded.value)
+        case .unavailable: return "Н/Д"
+        case .readError: return "Ошибка"
+        }
+    }
+
+    func availabilityText(for reading: PIDParameterReading) -> String {
+        switch reading.availability {
+        case .supported: return "подтверждён"
+        case .unsupported: return "не поддерживается"
+        case .unknown: return "неизвестно"
+        case .notDiscovered: return "discovery не выполнялся"
+        case .discoveryIncomplete(let failure): return "discovery частичный: \(failure.description)"
+        case .unavailable(let reason): return reason
+        case .readError(let reason): return reason
+        }
+    }
+
+    private func applyLiveData(_ snapshot: LiveDataSnapshot) {
+        rpm = snapshot.rpm.map(String.init) ?? "Н/Д"
+        coolant = snapshot.coolant.map(String.init) ?? "Н/Д"
+        speed = snapshot.speed.map(String.init) ?? "Н/Д"
+        parameterReadings = snapshot.parameters
+    }
+
     private func applyPIDSupport(_ report: PIDSupportReport) {
         switch report.state {
         case .notDiscovered:
@@ -180,6 +207,7 @@ final class DiagnosticsViewModel: ObservableObject {
         rpm = "—"
         coolant = "—"
         speed = "—"
+        parameterReadings = [:]
         dtcState = .notRead
         codes = []
     }

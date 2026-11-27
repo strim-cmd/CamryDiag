@@ -20,6 +20,10 @@ final class PIDSupportCache: @unchecked Sendable {
         update(.notDiscovered)
     }
 
+    func supportStatus(for pid: UInt8) -> PIDSupportStatus {
+        report().supportStatus(for: pid)
+    }
+
     func availability(for pid: UInt8) -> PIDAvailability {
         report().availability(for: pid)
     }
