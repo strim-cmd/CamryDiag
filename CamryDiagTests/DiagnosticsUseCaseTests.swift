@@ -54,33 +54,34 @@ final class DiagnosticsUseCaseTests: XCTestCase {
         let session = FakeDiagnosticSession()
         session.setResponse("4300000000000000>", for: OBDCommand.readCodes.rawValue)
 
-        let result = try await DiagnosticsUseCase(session: session).readCodes()
+        let result = await DiagnosticsUseCase(session: session).readCodes()
 
-        XCTAssertEqual(result.state, .empty)
-        XCTAssertEqual(session.sentCommands, ["03"])
+        XCTAssertEqual(result[.stored], .empty)
+        XCTAssertEqual(session.sentCommands, ["03", "07", "0A"])
     }
 
     func testReadCodesDecodesCapturedResponse() async throws {
         let session = FakeDiagnosticSession()
         session.setResponse("4302013304200000>", for: OBDCommand.readCodes.rawValue)
 
-        let result = try await DiagnosticsUseCase(session: session).readCodes()
+        let result = await DiagnosticsUseCase(session: session).readCodes()
 
-        guard case .codes(let codes) = result.state else {
-            return XCTFail("Expected .codes, got \(result.state)")
+        guard case .success(let codes) = result[.stored] else {
+            return XCTFail("Expected .success, got \(result[.stored])")
         }
         XCTAssertEqual(codes.map(\.code), ["P0133", "P0420"])
+        XCTAssertEqual(codes.map(\.category), [.stored, .stored])
+        XCTAssertEqual(codes.map(\.service), [.stored, .stored])
     }
 
     func testAdapterErrorIsMappedToDomainFailure() async throws {
         let session = FakeDiagnosticSession()
         session.setError(ELMError.adapterError("CAN ERROR"), for: OBDCommand.readCodes.rawValue)
+        session.setError(ELMError.noData, for: OBDCommand.readPendingCodes.rawValue)
 
-        do {
-            _ = try await DiagnosticsUseCase(session: session).readCodes()
-            XCTFail("Expected DiagnosticFailure")
-        } catch {
-            XCTAssertEqual(error as? DiagnosticFailure, .adapter("CAN ERROR"))
-        }
+        let result = await DiagnosticsUseCase(session: session).readCodes()
+
+        XCTAssertEqual(result[.stored], .failed(.adapter("CAN ERROR")))
+        XCTAssertEqual(result[.pending], .unavailable("NO DATA"))
     }
 }

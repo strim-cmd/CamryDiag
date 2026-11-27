@@ -13,6 +13,13 @@ protocol DiagnosticSession: Sendable {
     func disconnect() async
     func initialize() async throws -> ELMInitializationReport
     func send(_ command: String) async throws -> String
+    func takeUnsolicitedFrames(after command: String) async -> [String]
+}
+
+extension DiagnosticSession {
+    func takeUnsolicitedFrames(after command: String) async -> [String] {
+        []
+    }
 }
 
 final class ELMDiagnosticSession: DiagnosticSession, @unchecked Sendable {
@@ -42,5 +49,9 @@ final class ELMDiagnosticSession: DiagnosticSession, @unchecked Sendable {
 
     func send(_ command: String) async throws -> String {
         try await client.send(command)
+    }
+
+    func takeUnsolicitedFrames(after command: String) async -> [String] {
+        client.takeUnsolicitedFrames()
     }
 }

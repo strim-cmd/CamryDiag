@@ -131,10 +131,12 @@ Technical backlog recorded, not fixed here: Swift 6 concurrency warnings in fake
 
 Workspace path is confirmed as `C:\Users\<local-user>\Desktop\CamryDiag\CamryDiag`. macOS CI is available through GitHub Actions; availability of a user-controlled Mac for signing/installing on iPhone remains unconfirmed.
 
-## Current work — Stage 4.3 closeout pending CI (27.11.2026)
-Stage 4.3 adds typed PID availability/read state, centralized metadata for `010C`, `0105`, `010D`, an extensible decoder with strict response validation, and Presentation binding to typed readings. Live-data errors are per-PID; confirmed unsupported PIDs are skipped; cache support state is not downgraded by NO DATA, timeout or malformed responses.
+## Current work — Stage 4.3 closed, Stage 4.4 pending CI (27.11.2026)
+Stage 4.3 was completed and verified by CI run `45949118906`: commit `13568a0fac96c33b6c7849cc578e9f456a4a9966`, 97 executed XCTest cases, 0 failures. It added typed PID availability/read state, centralized metadata for `010C`, `0105`, `010D`, an extensible decoder with strict response validation, and Presentation binding to typed readings.
 
-Local static checks only: `git diff --check` clean; UTF-8 source check clean; 97 XCTest functions found across the 12 required suites, matching workflow `EXPECTED_XCTEST_COUNT`. No native build/test command is available locally. Full CI must verify the pushed commit before Stage 4.3 is accepted. On-device Logging was added to the roadmap as a mandatory gate before Stage 4.7, but is not implemented.
+Stage 4.4 adds read-only DTC services `03`, `07`, `0A`; a common parser for `43`/`47`/`4A`; typed per-category states (`notRead`, `reading`, `success`, `empty`, `unavailable`, `failed`); explicit no-data/negative-response/malformed/multiple-ECU handling; and `DTCParserTests` plus `DTCServiceTests`. ECU source remains unknown because headers are disabled (`ATH0`). The parser retains the existing synthetic count-byte DTC fixture contract; canonical no-count payload support was not adopted without captured adapter/vehicle evidence.
+
+Local static checks only: `git diff --check` clean; 133 XCTest functions found across the 14 required suites, matching workflow `EXPECTED_XCTEST_COUNT: 133`. No native build/test command is available locally. Full CI must verify a pushed commit before Stage 4.4 is accepted. On-device Logging remains a mandatory roadmap gate before Stage 4.7 and is not implemented.
 
 ## Immediate next actions (historical, from initial handoff)
 1. Inspect current workspace and report actual path.

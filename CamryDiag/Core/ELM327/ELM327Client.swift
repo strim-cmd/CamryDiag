@@ -113,6 +113,8 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         OBDCommand.coolant.rawValue,
         OBDCommand.speed.rawValue,
         OBDCommand.readCodes.rawValue,
+        OBDCommand.readPendingCodes.rawValue,
+        OBDCommand.readPermanentCodes.rawValue,
         "ATZ",
         "ATE0",
         "ATL0",

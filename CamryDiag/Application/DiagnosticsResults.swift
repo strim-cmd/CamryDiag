@@ -21,6 +21,25 @@ struct LiveDataResult: Equatable, Sendable {
 }
 
 struct DTCResult: Equatable, Sendable {
-    let state: DTCReadState
+    let states: [DTCCategory: DTCReadState]
+    let readAt: Date
     let log: DiagnosticLog
+
+    init(
+        states: [DTCCategory: DTCReadState],
+        readAt: Date = Date(),
+        log: DiagnosticLog
+    ) {
+        var resolved: [DTCCategory: DTCReadState] = [:]
+        for category in DTCCategory.allCases {
+            resolved[category] = states[category] ?? .notRead
+        }
+        self.states = resolved
+        self.readAt = readAt
+        self.log = log
+    }
+
+    subscript(category: DTCCategory) -> DTCReadState {
+        states[category] ?? .notRead
+    }
 }

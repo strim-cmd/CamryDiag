@@ -129,59 +129,27 @@ enum OBDParser {
     }
 
     static func parseDTCCodes(_ response: String) throws -> [String] {
-        let bytes = try serviceBytes(0x43, from: response)
-        guard bytes.count >= 2 else { throw OBDParseError.incompleteResponse }
-
-        let declaredCount = Int(bytes[1])
-        let payload = Array(bytes.dropFirst(2))
-
-        if declaredCount == 0 {
-            var actualCount = 0
-            var pairIndex = 0
-            while pairIndex + 1 < payload.count {
-                if payload[pairIndex] != 0 || payload[pairIndex + 1] != 0 { actualCount += 1 }
-                pairIndex += 2
-            }
-            if payload.count % 2 == 1, let last = payload.last, last != 0 { actualCount += 1 }
-            guard actualCount == 0 else {
-                throw OBDParseError.dtcCountMismatch(expected: 0, actual: actualCount)
-            }
-            return []
+        do {
+            return try DTCParser.parse(response, for: .stored).codes.map(\.code)
+        } catch let error as DTCParseError {
+            throw obdError(from: error)
+        } catch {
+            throw OBDParseError.incompleteResponse
         }
-
-        guard payload.count >= declaredCount * 2 else { throw OBDParseError.incompleteResponse }
-
-        var codes: [String] = []
-        for pair in stride(from: 0, to: declaredCount * 2, by: 2) {
-            let high = Int(payload[pair])
-            let low = Int(payload[pair + 1])
-            guard high != 0 || low != 0 else {
-                throw OBDParseError.dtcCountMismatch(expected: declaredCount, actual: codes.count)
-            }
-            codes.append(decodeDTC(high: high, low: low))
-        }
-
-        let padding = Array(payload.dropFirst(declaredCount * 2))
-        guard padding.count % 2 == 0 else { throw OBDParseError.incompleteResponse }
-        let extraCodes = stride(from: 0, to: padding.count - 1, by: 2).filter {
-            padding[$0] != 0 || padding[$0 + 1] != 0
-        }
-        guard extraCodes.isEmpty else {
-            throw OBDParseError.dtcCountMismatch(expected: declaredCount, actual: codes.count + extraCodes.count)
-        }
-        guard codes.count == declaredCount else {
-            throw OBDParseError.dtcCountMismatch(expected: declaredCount, actual: codes.count)
-        }
-
-        return codes
     }
 
-    private static func decodeDTC(high: Int, low: Int) -> String {
-        let prefixes = ["P", "C", "B", "U"]
-        let prefix = prefixes[(high & 0xC0) >> 6]
-        let digit1 = (high & 0x30) >> 4
-        let digit2 = high & 0x0F
-        return String(format: "%@%1X%1X%02X", prefix, digit1, digit2, low)
+    private static func obdError(from error: DTCParseError) -> OBDParseError {
+        switch error {
+        case .noData: return .noData
+        case .adapterError(let message): return .adapterError(message)
+        case .invalidHex: return .invalidHex
+        case .multipleResponses: return .multipleResponses
+        case .negativeResponse: return .negativeResponse
+        case .dtcCountMismatch(let expected, let actual):
+            return .dtcCountMismatch(expected: expected, actual: actual)
+        case .incompleteResponse, .wrongService, .oddPayloadLength, .truncatedDTC:
+            return .incompleteResponse
+        }
     }
 }
 

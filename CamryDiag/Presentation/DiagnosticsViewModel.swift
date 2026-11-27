@@ -9,8 +9,9 @@ final class DiagnosticsViewModel: ObservableObject {
     @Published private(set) var coolant = "—"
     @Published private(set) var speed = "—"
     @Published private(set) var parameterReadings: [OBDParameterID: PIDParameterReading] = [:]
-    @Published private(set) var dtcState: DTCReadState = .notRead
-    @Published private(set) var codes: [String] = []
+    @Published private(set) var dtcStates: [DTCCategory: DTCReadState] = Dictionary(
+        uniqueKeysWithValues: DTCCategory.allCases.map { ($0, DTCReadState.notRead) }
+    )
     @Published private(set) var log = "Готово к подключению."
     @Published private(set) var busy = false
     @Published private(set) var initializationStatus = "Не инициализировано"
@@ -103,20 +104,34 @@ final class DiagnosticsViewModel: ObservableObject {
         busy = true
         defer { busy = false }
 
-        do {
-            let result = try await useCase.readCodes()
-            dtcState = result.state
-            if case .codes(let found) = result.state {
-                codes = found.map(\.code)
-            } else {
-                codes = []
-            }
-            log = result.log.text
-        } catch {
-            dtcState = .notRead
-            codes = []
-            log = error.localizedDescription
+        dtcStates = Dictionary(
+            uniqueKeysWithValues: DTCCategory.allCases.map { ($0, DTCReadState.notRead) }
+        )
+        dtcStates[.stored] = .reading
+        let result = await useCase.readCodes()
+        dtcStates = result.states
+        log = result.log.text
+    }
+
+    func dtcCodes(for category: DTCCategory) -> [DiagnosticCode] {
+        guard case .success(let codes) = dtcStates[category] ?? .notRead else { return [] }
+        return codes
+    }
+
+    func dtcStatusText(for category: DTCCategory) -> String {
+        switch dtcStates[category] ?? .notRead {
+        case .notRead: return "Коды ещё не считаны."
+        case .reading: return "Чтение…"
+        case .success(let codes):
+            return codes.isEmpty ? "Коды не возвращены." : "Кодов: \(codes.count)"
+        case .empty: return "Кодов не обнаружено."
+        case .unavailable(let reason): return "Нет данных от ECU: \(reason)."
+        case .failed(let failure): return "Ошибка чтения: \(failure.localizedDescription)"
         }
+    }
+
+    func dtcSourceText(for code: DiagnosticCode) -> String {
+        "Источник: \(code.source.displayText); режим: \(code.service.rawValue); код: \(code.rawValue.hex)"
     }
 
     private func applyInitialization(_ report: AdapterInitializationReport) {
@@ -208,8 +223,9 @@ final class DiagnosticsViewModel: ObservableObject {
         coolant = "—"
         speed = "—"
         parameterReadings = [:]
-        dtcState = .notRead
-        codes = []
+        dtcStates = Dictionary(
+            uniqueKeysWithValues: DTCCategory.allCases.map { ($0, DTCReadState.notRead) }
+        )
     }
 
     private func observe() {

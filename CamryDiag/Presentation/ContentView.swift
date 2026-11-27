@@ -128,25 +128,28 @@ struct ContentView: View {
 
     private var diagnosticsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Ошибки двигателя").font(.headline)
-            Button("Считать коды неисправностей") {
+            Text("Коды неисправностей").font(.headline)
+            Button("Считать коды") {
                 guard !viewModel.busy else { return }
                 Task { await viewModel.readCodes() }
             }
             .buttonStyle(.bordered)
             .disabled(!viewModel.isConnected || viewModel.busy)
 
-            switch viewModel.dtcState {
-            case .notRead:
-                Text("Коды ещё не считаны.")
-                    .font(.caption).foregroundStyle(.secondary)
-            case .empty:
-                Text("Ошибок не обнаружено.")
-                    .font(.caption).foregroundStyle(.secondary)
-            case .codes:
-                ForEach(viewModel.codes, id: \.self) { code in
-                    Text(code).font(.system(.body, design: .monospaced))
+            ForEach(DTCCategory.allCases, id: \.self) { category in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(category.displayName).font(.subheadline.bold())
+                    Text(viewModel.dtcStatusText(for: category))
+                        .font(.caption).foregroundStyle(.secondary)
+                    ForEach(viewModel.dtcCodes(for: category)) { code in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(code.code).font(.system(.body, design: .monospaced))
+                            Text(viewModel.dtcSourceText(for: code))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text("Очистка ошибок будет добавлена после проверки чтения и сохранения данных.")
                 .font(.caption2).foregroundStyle(.secondary)

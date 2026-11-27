@@ -9,7 +9,7 @@ protocol DiagnosticsUseCaseProtocol: Sendable {
     func disconnect() async
     func discoverSupportedPIDs() async -> PIDSupportResult
     func refreshLiveData() async throws -> LiveDataResult
-    func readCodes() async throws -> DTCResult
+    func readCodes() async -> DTCResult
 }
 
 final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable {
@@ -187,17 +187,95 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
         return LiveDataResult(snapshot: snapshot, log: DiagnosticLog(text: lines.joined(separator: "\n")))
     }
 
-    func readCodes() async throws -> DTCResult {
-        do {
-            let response = try await session.send(OBDCommand.readCodes.rawValue)
-            let codes = try OBDParser.parseDTCCodes(response)
-            let state: DTCReadState = codes.isEmpty
-                ? .empty
-                : .codes(codes.map { DiagnosticCode(code: $0) })
-            let log = DiagnosticLog(text: "Ответ ECU на запрос \(OBDCommand.readCodes.rawValue):\n\(response)")
-            return DTCResult(state: state, log: log)
-        } catch {
-            throw mapped(error)
+    func readCodes() async -> DTCResult {
+        let startedAt = Date()
+        var states: [DTCCategory: DTCReadState] = Dictionary(
+            uniqueKeysWithValues: DTCCategory.allCases.map { ($0, DTCReadState.notRead) }
+        )
+        var lines = ["Чтение DTC."]
+
+        for service in DTCService.allCases {
+            states[service.category] = .reading
+            _ = await session.takeUnsolicitedFrames(after: service.rawValue)
+            do {
+                let response = try await session.send(service.rawValue)
+                let additionalFrames = await session.takeUnsolicitedFrames(after: service.rawValue)
+                let parsed = try DTCParser.parse(responses: [response] + additionalFrames, for: service)
+                states[service.category] = parsed.codes.isEmpty ? .empty : .success(parsed.codes)
+                lines.append(
+                    "\(service.rawValue): \(parsed.rawResponses.joined(separator: " | ")) → \(dtcStateDescription(states[service.category] ?? .notRead))"
+                )
+            } catch {
+                _ = await session.takeUnsolicitedFrames(after: service.rawValue)
+                let state = dtcState(from: error)
+                states[service.category] = state
+                lines.append("\(service.rawValue): ошибка чтения — \(dtcStateDescription(state))")
+            }
+        }
+
+        return DTCResult(
+            states: states,
+            readAt: startedAt,
+            log: DiagnosticLog(text: lines.joined(separator: "\n"))
+        )
+    }
+
+    private func dtcState(from error: Error) -> DTCReadState {
+        if let failure = error as? DiagnosticFailure { return .failed(failure) }
+
+        if let failure = error as? DTCParseError {
+            switch failure {
+            case .noData:
+                return .unavailable("NO DATA")
+            case .adapterError(let message):
+                return .failed(.adapter(message))
+            case .negativeResponse(let nrc):
+                let suffix = nrc.map { String(format: " NRC %02X", $0) } ?? ""
+                return .failed(.invalidResponse("отрицательный ответ\(suffix)"))
+            case .multipleResponses:
+                return .failed(.invalidResponse("несколько ответов ECU; ответы не объединены"))
+            case .invalidHex, .incompleteResponse, .wrongService, .dtcCountMismatch,
+                 .oddPayloadLength, .truncatedDTC:
+                return .failed(.invalidResponse(failure.localizedDescription))
+            }
+        }
+
+        if let failure = error as? ELMError {
+            switch failure {
+            case .invalidAddress:
+                return .failed(.invalidEndpoint)
+            case .notConnected, .disconnected:
+                return .failed(.notConnected)
+            case .commandInProgress, .queueFull, .connectInProgress:
+                return .failed(.busy)
+            case .cancelled:
+                return .failed(.cancelled)
+            case .timeout(let message), .connectionFailed(let message):
+                return .failed(.transport(message))
+            case .bufferOverflow:
+                return .failed(.transport(failure.localizedDescription))
+            case .adapterError(let message):
+                return .failed(.adapter(message))
+            case .noData:
+                return .unavailable("NO DATA")
+            case .emptyResponse, .negativeResponse, .multipleResponses, .unexpectedResponse, .invalidCommand:
+                return .failed(.invalidResponse(failure.localizedDescription))
+            }
+        }
+
+        return .failed(.transport(error.localizedDescription))
+    }
+
+    private func dtcStateDescription(_ state: DTCReadState) -> String {
+        switch state {
+        case .notRead: return "не читалось"
+        case .reading: return "читается"
+        case .success(let codes):
+            let values = codes.map(\.code).joined(separator: ", ")
+            return values.isEmpty ? "коды не возвращены" : values
+        case .empty: return "кодов нет"
+        case .unavailable(let reason): return "нет данных: \(reason)"
+        case .failed(let failure): return "ошибка: \(failure.localizedDescription)"
         }
     }
 

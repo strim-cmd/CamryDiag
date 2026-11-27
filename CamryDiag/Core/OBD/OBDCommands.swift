@@ -1,4 +1,4 @@
-enum OBDCommand: String, Sendable {
+enum OBDCommand: String, CaseIterable, Sendable {
     case supportedPIDs = "0100"
     case supportedPIDs21To40 = "0120"
     case supportedPIDs41To60 = "0140"
@@ -11,4 +11,6 @@ enum OBDCommand: String, Sendable {
     case coolant = "0105"
     case speed = "010D"
     case readCodes = "03"
+    case readPendingCodes = "07"
+    case readPermanentCodes = "0A"
 }

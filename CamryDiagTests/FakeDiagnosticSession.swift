@@ -6,6 +6,8 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
     private let lock = NSLock()
     private let subject = PassthroughSubject<DiagnosticConnectionState, Never>()
     private var responses: [String: Result<String, Error>] = [:]
+    private var queuedUnsolicitedResponses: [String: [String]] = [:]
+    private var availableUnsolicitedFrames: [String] = []
     private var connectResult: Result<Void, Error> = .success(())
     private var initializeResult: Result<ELMInitializationReport, Error> = .success(
         ELMInitializationFixtures.successfulReport()
@@ -52,6 +54,12 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         lock.unlock()
     }
 
+    func setUnsolicitedFrames(_ frames: [String], for command: String) {
+        lock.lock()
+        queuedUnsolicitedResponses[command] = frames
+        lock.unlock()
+    }
+
     func setConnectResult(_ result: Result<Void, Error>) {
         lock.lock()
         connectResult = result
@@ -89,7 +97,17 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         lock.lock()
         observedCommands.append(command)
         let result = responses[command] ?? .failure(ELMError.emptyResponse)
+        let newFrames = queuedUnsolicitedResponses.removeValue(forKey: command) ?? []
+        availableUnsolicitedFrames.append(contentsOf: newFrames)
         lock.unlock()
         return try result.get()
+    }
+
+    func takeUnsolicitedFrames(after command: String) async -> [String] {
+        lock.lock()
+        let frames = availableUnsolicitedFrames
+        availableUnsolicitedFrames.removeAll()
+        lock.unlock()
+        return frames
     }
 }

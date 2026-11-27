@@ -3,8 +3,11 @@ import XCTest
 
 final class DomainStateTests: XCTestCase {
     func testDTCReadStatesAreDistinct() {
-        XCTAssertNotEqual(DTCReadState.notRead, .empty)
-        XCTAssertNotEqual(DTCReadState.empty, .codes([DiagnosticCode(code: "P0133")]))
+        XCTAssertNotEqual(DTCReadState.notRead, .reading)
+        XCTAssertNotEqual(DTCReadState.reading, .success([DiagnosticCode(code: "P0133")]))
+        XCTAssertNotEqual(DTCReadState.success([]), .empty)
+        XCTAssertNotEqual(DTCReadState.empty, .unavailable("NO DATA"))
+        XCTAssertNotEqual(DTCReadState.unavailable("NO DATA"), .failed(.invalidResponse("malformed")))
     }
 
     func testPIDSupportStatesAreDistinct() {
