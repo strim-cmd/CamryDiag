@@ -182,7 +182,10 @@ jobs:
         id: xctest
         run: |
           set -euo pipefail
-          mapfile -t XCTEST_FILTERS < xctest-filters.txt
+          XCTEST_FILTERS=()
+          while IFS= read -r filter || [ -n "$filter" ]; do
+            XCTEST_FILTERS+=("$filter")
+          done < xctest-filters.txt
           if [ "${#XCTEST_FILTERS[@]}" -eq 0 ]; then
             echo "::error::No XCTest filters were prepared."
             exit 1
