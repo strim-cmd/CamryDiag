@@ -28,13 +28,13 @@ final class DiagnosticsViewModelTests: XCTestCase {
 
     func testConnectFailureClassificationPreservesPreciseFailureState() async {
         let cases: [(error: Error, failure: AdapterInitializationFailure)] = [
-            (.invalidEndpoint, .unableToConnect("Проверьте IP-адрес и порт адаптера.")),
-            (.notConnected, .notConnected("Нет подключения к адаптеру.")),
-            (.busy, .adapterRejected("Операция уже выполняется или очередь команд заполнена.")),
-            (.adapter("ELM сбой"), .adapterRejected("ELM сбой")),
-            (.transport("новый сбой"), .connectionFailure("новый сбой")),
-            (.invalidResponse("мусор"), .malformedResponse("мусор")),
-            (.cancelled, .cancellation),
+            (DiagnosticFailure.invalidEndpoint, .unableToConnect("Проверьте IP-адрес и порт адаптера.")),
+            (DiagnosticFailure.notConnected, .notConnected("Нет подключения к адаптеру.")),
+            (DiagnosticFailure.busy, .adapterRejected("Операция уже выполняется или очередь команд заполнена.")),
+            (DiagnosticFailure.adapter("ELM сбой"), .adapterRejected("ELM сбой")),
+            (DiagnosticFailure.transport("новый сбой"), .connectionFailure("новый сбой")),
+            (DiagnosticFailure.invalidResponse("мусор"), .malformedResponse("мусор")),
+            (DiagnosticFailure.cancelled, .cancellation),
             (
                 NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "неизвестно"]),
                 .unknown("неизвестно")

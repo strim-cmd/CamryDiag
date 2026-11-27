@@ -132,7 +132,7 @@ final class DiagnosticReportBuilderTests: XCTestCase {
     }
 
     func testFailedInitializationIsReportedAsReadFailedWithRawResponse() {
-        let failure = AdapterInitializationFailure.adapterError("CAN ERROR")
+        let failure = AdapterInitializationFailure.canError("CAN ERROR")
         let report = builder.makeReport(
             from: DiagnosticReportInputs(
                 initialization: AdapterInitializationReport(
@@ -899,11 +899,16 @@ final class DiagnosticReportBuilderTests: XCTestCase {
     }
 
     private func liveResult(
-        parameters: [OBDParameterID: PIDParameterReading],
+        parameters: [PIDParameterReading],
         log: DiagnosticLog = DiagnosticLog(text: " Live Data ")
     ) -> LiveDataResult {
         LiveDataResult(
-            snapshot: LiveDataSnapshot(rpm: nil, coolant: nil, speed: nil, parameters: parameters),
+            snapshot: LiveDataSnapshot(
+                rpm: nil,
+                coolant: nil,
+                speed: nil,
+                parameters: Dictionary(uniqueKeysWithValues: parameters.map { ($0.id, $0) })
+            ),
             log: log
         )
     }

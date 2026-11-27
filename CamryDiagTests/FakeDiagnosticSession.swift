@@ -103,52 +103,53 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
     }
 
     func connect(host: String, port: UInt16) async throws {
-        lock.lock()
-        observedConnectCalls.append((host, port))
-        let result = connectResult
-        lock.unlock()
+        let result = lock.withLock {
+            observedConnectCalls.append((host, port))
+            return connectResult
+        }
         try result.get()
     }
 
     func disconnect() async {
-        lock.lock()
-        observedDisconnectCount += 1
-        lock.unlock()
+        lock.withLock {
+            observedDisconnectCount += 1
+        }
     }
 
     func initialize() async throws -> ELMInitializationReport {
-        lock.lock()
-        let result = initializeResult
-        lock.unlock()
+        let result = lock.withLock {
+            initializeResult
+        }
         return try result.get()
     }
 
     func send(_ command: String) async throws -> String {
-        lock.lock()
-        observedCommands.append(command)
-        let shouldSuspend = command == suspendedSendCommand
-        if shouldSuspend { suspendedSendCommand = nil }
-        let result = responses[command] ?? .failure(ELMError.emptyResponse)
-        let newFrames = queuedUnsolicitedResponses.removeValue(forKey: command) ?? []
-        availableUnsolicitedFrames.append(contentsOf: newFrames)
-        lock.unlock()
+        let (shouldSuspend, result) = lock.withLock {
+            observedCommands.append(command)
+            let shouldSuspend = command == suspendedSendCommand
+            if shouldSuspend { suspendedSendCommand = nil }
+            let result = responses[command] ?? .failure(ELMError.emptyResponse)
+            let newFrames = queuedUnsolicitedResponses.removeValue(forKey: command) ?? []
+            availableUnsolicitedFrames.append(contentsOf: newFrames)
+            return (shouldSuspend, result)
+        }
 
         if shouldSuspend {
             return try await withCheckedThrowingContinuation { continuation in
-                lock.lock()
-                pendingSend = continuation
-                suspendedSendActive = true
-                lock.unlock()
+                lock.withLock {
+                    pendingSend = continuation
+                    suspendedSendActive = true
+                }
             }
         }
         return try result.get()
     }
 
     func takeUnsolicitedFrames(after command: String) async -> [String] {
-        lock.lock()
-        let frames = availableUnsolicitedFrames
-        availableUnsolicitedFrames.removeAll()
-        lock.unlock()
-        return frames
+        lock.withLock {
+            let frames = availableUnsolicitedFrames
+            availableUnsolicitedFrames.removeAll()
+            return frames
+        }
     }
 }
