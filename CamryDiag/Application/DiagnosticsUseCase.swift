@@ -15,6 +15,8 @@ protocol DiagnosticsUseCaseProtocol: Sendable {
 
 final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable {
     private let session: DiagnosticSession
+    private let generationLock = NSLock()
+    private var discoveryGeneration: UInt64 = 0
     let pidSupportCache = PIDSupportCache()
 
     var statePublisher: AnyPublisher<DiagnosticConnectionState, Never> {
@@ -26,13 +28,14 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
     }
 
     func connect(host: String, port: UInt16) async throws -> AdapterInitializationResult {
+        let generation = bumpDiscoveryGeneration()
         pidSupportCache.reset()
         do {
             try await session.connect(host: host, port: port)
             let report = mapped(try await session.initialize())
             let pidSupport: PIDSupportReport
             if case .initialized = report.state {
-                pidSupport = (await discoverSupportedPIDs()).report
+                pidSupport = (await discoverSupportedPIDs(generation: generation)).report
             } else {
                 pidSupport = .notDiscovered
             }
@@ -43,7 +46,9 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
             return AdapterInitializationResult(
                 report: report,
                 pidSupport: pidSupport,
-                log: combinedLog
+                log: combinedLog,
+                initializationLog: DiagnosticLog(text: log(from: report).text),
+                pidSupportLog: DiagnosticLog(text: log(from: pidSupport).text)
             )
         } catch {
             throw mapped(error)
@@ -51,17 +56,27 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
     }
 
     func disconnect() async {
+        _ = bumpDiscoveryGeneration()
         await session.disconnect()
         pidSupportCache.reset()
     }
 
     func discoverSupportedPIDs() async -> PIDSupportResult {
+        let generation = bumpDiscoveryGeneration()
+        return await discoverSupportedPIDs(generation: generation)
+    }
+
+    private func discoverSupportedPIDs(generation: UInt64) async -> PIDSupportResult {
         let startedAt = Date()
         var supported = Set<UInt8>()
         var processed: [PIDRangeDiscovery] = []
         var unconfirmed = OBDPIDRange.allCases.map(\.commandString)
         var failure: PIDSupportFailure?
         var shouldStop = false
+
+        guard isCurrentDiscoveryGeneration(generation) else {
+            return stalePIDSupportResult()
+        }
 
         pidSupportCache.update(
             PIDSupportReport(
@@ -76,14 +91,24 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
 
         for range in OBDPIDRange.allCases {
             guard !shouldStop else { break }
+            guard isCurrentDiscoveryGeneration(generation) else {
+                return stalePIDSupportResult()
+            }
 
             let rawResponse: String
             do {
                 rawResponse = try await session.send(range.commandString)
             } catch {
+                guard isCurrentDiscoveryGeneration(generation) else {
+                    return stalePIDSupportResult()
+                }
                 failure = mappedPIDFailure(error, rawResponse: nil)
                 shouldStop = true
                 break
+            }
+
+            guard isCurrentDiscoveryGeneration(generation) else {
+                return stalePIDSupportResult()
             }
 
             let bitmap: OBDPIDBitmap
@@ -113,6 +138,10 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
             }
         }
 
+        guard isCurrentDiscoveryGeneration(generation) else {
+            return stalePIDSupportResult()
+        }
+
         let state: PIDSupportState
         if processed.isEmpty {
             state = .failed(failure ?? .unknown("Supported PID discovery did not run."))
@@ -132,6 +161,26 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
         )
         pidSupportCache.update(report)
         return PIDSupportResult(report: report, log: log(from: report))
+    }
+
+    private func stalePIDSupportResult() -> PIDSupportResult {
+        PIDSupportResult(
+            report: .notDiscovered,
+            log: DiagnosticLog(text: "Обнаружение PID отменено: сессия изменена.")
+        )
+    }
+
+    private func bumpDiscoveryGeneration() -> UInt64 {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        discoveryGeneration += 1
+        return discoveryGeneration
+    }
+
+    private func isCurrentDiscoveryGeneration(_ generation: UInt64) -> Bool {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        return generation == discoveryGeneration
     }
 
     func refreshLiveData() async throws -> LiveDataResult {
@@ -194,30 +243,36 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
             uniqueKeysWithValues: DTCCategory.allCases.map { ($0, DTCReadState.notRead) }
         )
         var lines = ["Чтение DTC."]
+        var categoryLogs: [DTCCategory: DiagnosticLog] = [:]
+        var readAtByCategory: [DTCCategory: Date] = [:]
 
         for service in DTCService.allCases {
             states[service.category] = .reading
             _ = await session.takeUnsolicitedFrames(after: service.rawValue)
+            let line: String
             do {
                 let response = try await session.send(service.rawValue)
                 let additionalFrames = await session.takeUnsolicitedFrames(after: service.rawValue)
                 let parsed = try DTCParser.parse(responses: [response] + additionalFrames, for: service)
                 states[service.category] = parsed.codes.isEmpty ? .empty : .success(parsed.codes)
-                lines.append(
-                    "\(service.rawValue): \(parsed.rawResponses.joined(separator: " | ")) → \(dtcStateDescription(states[service.category] ?? .notRead))"
-                )
+                line = "\(service.rawValue): \(parsed.rawResponses.joined(separator: " | ")) → \(dtcStateDescription(states[service.category] ?? .notRead))"
+                readAtByCategory[service.category] = Date()
             } catch {
                 _ = await session.takeUnsolicitedFrames(after: service.rawValue)
                 let state = dtcState(from: error)
                 states[service.category] = state
-                lines.append("\(service.rawValue): ошибка чтения — \(dtcStateDescription(state))")
+                line = "\(service.rawValue): ошибка чтения — \(dtcStateDescription(state))"
             }
+            categoryLogs[service.category] = DiagnosticLog(text: line)
+            lines.append(line)
         }
 
         return DTCResult(
             states: states,
             readAt: startedAt,
-            log: DiagnosticLog(text: lines.joined(separator: "\n"))
+            log: DiagnosticLog(text: lines.joined(separator: "\n")),
+            logs: categoryLogs,
+            readAtByCategory: readAtByCategory
         )
     }
 
@@ -498,13 +553,29 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
             protocolBefore: report.protocolBefore,
             protocolAfter: report.protocolAfter,
             ecuCommunication: mapped(report.ecuCommunication),
+            ecuRawResponse: ecuRawResponse(from: report.ecuCommunication, fallback: report.rawObdResponse),
             failure: failure,
+            commands: report.steps.enumerated().map { index, step in
+                AdapterInitializationCommandResult(
+                    sequence: index + 1,
+                    command: step.command,
+                    rawResponses: step.rawResponses,
+                    outcome: mapped(step.result)
+                )
+            },
             transcript: report.transcript.map {
                 AdapterTranscriptEntry(command: $0.command, rawResponses: $0.rawResponses)
             },
             startedAt: report.startedAt,
             finishedAt: report.finishedAt
         )
+    }
+
+    private func mapped(_ result: ELMInitializationStepResult) -> AdapterInitializationCommandOutcome {
+        switch result {
+        case .succeeded: return .succeeded
+        case .failed(let failure): return .failed(mapped(failure))
+        }
     }
 
     private func mapped(_ failure: ELMInitializationFailure) -> AdapterInitializationFailure {
@@ -523,6 +594,22 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
         case .multipleResponses(let message): return .multipleResponses(message)
         case .cancellation: return .cancellation
         case .unknown(let message): return .unknown(message)
+        }
+    }
+
+    private func ecuRawResponse(
+        from communication: ELMECUCommunicationResult,
+        fallback: String?
+    ) -> String? {
+        switch communication {
+        case .notChecked:
+            return fallback
+        case .responded(let rawResponse):
+            return rawResponse
+        case .noData(let rawResponse), .negativeResponse(let rawResponse), .malformed(let rawResponse):
+            return rawResponse ?? fallback
+        case .failed(_, let rawResponse):
+            return rawResponse ?? fallback
         }
     }
 

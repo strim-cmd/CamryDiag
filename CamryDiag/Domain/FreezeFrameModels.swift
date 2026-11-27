@@ -4,6 +4,7 @@ enum FreezeFrameSupportStatus: Equatable, Sendable {
     case supported
     case unsupported
     case unknown
+    case unconfirmed
 }
 
 enum FreezeFrameParameterReadState: Equatable, Sendable {
@@ -61,7 +62,7 @@ struct FreezeFrameParameter: Equatable, Sendable {
             switch support {
             case .supported: return .supported
             case .unsupported: return .unsupported
-            case .unknown: return .unknown
+            case .unknown, .unconfirmed: return .unknown
             }
         case .success:
             return .supported

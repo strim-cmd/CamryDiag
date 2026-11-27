@@ -15,6 +15,9 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
     private var observedConnectCalls: [(host: String, port: UInt16)] = []
     private var observedCommands: [String] = []
     private var observedDisconnectCount = 0
+    private var suspendedSendCommand: String?
+    private var pendingSend: CheckedContinuation<String, Error>?
+    private var suspendedSendActive = false
 
     var statePublisher: AnyPublisher<DiagnosticConnectionState, Never> {
         subject.eraseToAnyPublisher()
@@ -36,6 +39,12 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return observedDisconnectCount
+    }
+
+    var isSendSuspended: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return suspendedSendActive
     }
 
     func emitState(isConnected: Bool, status: String) {
@@ -72,6 +81,27 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         lock.unlock()
     }
 
+    func suspendNextSend(for command: String) {
+        lock.lock()
+        suspendedSendCommand = command
+        lock.unlock()
+    }
+
+    func completeSuspendedSend(_ result: Result<String, Error>) {
+        lock.lock()
+        guard let continuation = pendingSend else {
+            lock.unlock()
+            return
+        }
+        pendingSend = nil
+        suspendedSendActive = false
+        lock.unlock()
+        switch result {
+        case .success(let response): continuation.resume(returning: response)
+        case .failure(let error): continuation.resume(throwing: error)
+        }
+    }
+
     func connect(host: String, port: UInt16) async throws {
         lock.lock()
         observedConnectCalls.append((host, port))
@@ -96,10 +126,21 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
     func send(_ command: String) async throws -> String {
         lock.lock()
         observedCommands.append(command)
+        let shouldSuspend = command == suspendedSendCommand
+        if shouldSuspend { suspendedSendCommand = nil }
         let result = responses[command] ?? .failure(ELMError.emptyResponse)
         let newFrames = queuedUnsolicitedResponses.removeValue(forKey: command) ?? []
         availableUnsolicitedFrames.append(contentsOf: newFrames)
         lock.unlock()
+
+        if shouldSuspend {
+            return try await withCheckedThrowingContinuation { continuation in
+                lock.lock()
+                pendingSend = continuation
+                suspendedSendActive = true
+                lock.unlock()
+            }
+        }
         return try result.get()
     }
 

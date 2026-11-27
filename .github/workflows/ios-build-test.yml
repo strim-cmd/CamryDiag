@@ -24,8 +24,9 @@ env:
   DERIVED_DATA_PATH: DerivedData
   RESULT_BUNDLE: TestResults.xcresult
   CI_BUNDLE_IDENTIFIER: ${{ vars.CAMRYDIAG_BUNDLE_IDENTIFIER }}
-  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DomainStateTests,ELMInitializationTests,PIDBitmapParserTests,PIDDiscoveryTests,OBDLiveDataDecoderTests,PIDAvailabilityTests,PIDMetadataTests,DTCParserTests,DTCServiceTests,FreezeFrameParserTests,FreezeFrameServiceTests
-  EXPECTED_XCTEST_COUNT: 177
+  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DiagnosticsViewModelTests,DomainStateTests,DiagnosticReportBuilderTests,DiagnosticReportFormatterTests,ELMInitializationTests,PIDBitmapParserTests,PIDDiscoveryTests,OBDLiveDataDecoderTests,PIDAvailabilityTests,PIDMetadataTests,DTCParserTests,DTCServiceTests,FreezeFrameParserTests,FreezeFrameServiceTests
+  EXPECTED_XCTEST_COUNT: 230
+  EXPECTED_XCTEST_SUITE_COUNTS: '{"OBDParserFixtureTests":7,"ELMProtocolTests":3,"ELM327ClientQueueTests":6,"ELMEndpointValidatorTests":3,"DiagnosticsUseCaseTests":9,"DiagnosticsViewModelTests":10,"DomainStateTests":3,"DiagnosticReportBuilderTests":31,"DiagnosticReportFormatterTests":9,"ELMInitializationTests":17,"PIDBitmapParserTests":11,"PIDDiscoveryTests":8,"OBDLiveDataDecoderTests":17,"PIDAvailabilityTests":10,"PIDMetadataTests":6,"DTCParserTests":22,"DTCServiceTests":14,"FreezeFrameParserTests":25,"FreezeFrameServiceTests":19}'
 
 jobs:
   build-and-test:
@@ -112,16 +113,25 @@ jobs:
               raise SystemExit(f"Missing scheme: {scheme}")
           PY
 
-      - name: Verify existing XCTest suites
+      - name: Build XCTest filters from suite list
         run: |
           set -euo pipefail
-          IFS=',' read -ra suites <<< "$REQUIRED_XCTEST_SUITES"
-          for suite in "${suites[@]}"; do
-            if ! grep -Rqs "class ${suite}: XCTestCase" CamryDiagTests; then
-              echo "::error::Missing XCTest suite: $suite"
-              exit 1
-            fi
-          done
+          python3 - <<'PY'
+          import os
+          import sys
+
+          suites = [value.strip() for value in os.environ["REQUIRED_XCTEST_SUITES"].split(",") if value.strip()]
+          target = os.environ["TEST_TARGET"]
+          if not suites:
+              print("::error::REQUIRED_XCTEST_SUITES is empty.", file=sys.stderr)
+              sys.exit(1)
+
+          with open("xctest-filters.txt", "w", encoding="utf-8") as handle:
+              for suite in suites:
+                  handle.write(f"-only-testing:{target}/{suite}\n")
+          print(f"Prepared {len(suites)} XCTest suite filters.")
+          PY
+          cat xctest-filters.txt
 
       - name: Select an available iOS Simulator
         run: |
@@ -172,6 +182,11 @@ jobs:
         id: xctest
         run: |
           set -euo pipefail
+          mapfile -t XCTEST_FILTERS < xctest-filters.txt
+          if [ "${#XCTEST_FILTERS[@]}" -eq 0 ]; then
+            echo "::error::No XCTest filters were prepared."
+            exit 1
+          fi
           xcodebuild test \
             -project "$PROJECT_FILE" \
             -scheme "$SCHEME" \
@@ -179,59 +194,123 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -derivedDataPath "$DERIVED_DATA_PATH" \
             -resultBundlePath "$RESULT_BUNDLE" \
-            -only-testing:CamryDiagTests/OBDParserFixtureTests \
-            -only-testing:CamryDiagTests/ELMProtocolTests \
-            -only-testing:CamryDiagTests/ELM327ClientQueueTests \
-            -only-testing:CamryDiagTests/ELMEndpointValidatorTests \
-            -only-testing:CamryDiagTests/DiagnosticsUseCaseTests \
-            -only-testing:CamryDiagTests/DomainStateTests \
-            -only-testing:CamryDiagTests/ELMInitializationTests \
-            -only-testing:CamryDiagTests/PIDBitmapParserTests \
-            -only-testing:CamryDiagTests/PIDDiscoveryTests \
-            -only-testing:CamryDiagTests/OBDLiveDataDecoderTests \
-            -only-testing:CamryDiagTests/PIDAvailabilityTests \
-            -only-testing:CamryDiagTests/PIDMetadataTests \
-            -only-testing:CamryDiagTests/DTCParserTests \
-            -only-testing:CamryDiagTests/DTCServiceTests \
-            -only-testing:CamryDiagTests/FreezeFrameParserTests \
-            -only-testing:CamryDiagTests/FreezeFrameServiceTests \
+            "${XCTEST_FILTERS[@]}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CAMRYDIAG_DEVELOPMENT_TEAM= \
             CAMRYDIAG_BUNDLE_IDENTIFIER="$CI_BUNDLE_IDENTIFIER" \
             2>&1 | tee xctest.log
 
-      - name: Verify XCTest cases executed
+      - name: Verify XCTest result bundle
         if: ${{ always() && steps.xctest.outcome == 'success' }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import json
           import os
           import re
+          import subprocess
           import sys
 
-          with open("xctest.log", encoding="utf-8") as handle:
-              log = handle.read()
-
-          if "No matching test cases were run" in log:
-              print("::error::No matching XCTest cases were run.", file=sys.stderr)
+          def fail(message):
+              print(f"::error::{message}", file=sys.stderr)
               sys.exit(1)
 
-          counts = [int(value) for value in re.findall(r"Executed (\d+) tests?", log)]
-          if not counts:
-              print("::error::XCTest log does not confirm that any tests executed.", file=sys.stderr)
-              sys.exit(1)
+          bundle = os.environ["RESULT_BUNDLE"]
+          if not os.path.isdir(bundle):
+              fail(f"XCTest result bundle is missing: {bundle}")
+
+          def xcresult(command, label):
+              try:
+                  raw = subprocess.check_output(
+                      ["xcrun", "xcresulttool", "get", "test-results", command, "--path", bundle],
+                      stderr=subprocess.STDOUT,
+                  )
+              except subprocess.CalledProcessError as error:
+                  fail(f"Could not read {label} from XCTest result bundle: {error.output.decode('utf-8', 'replace')}")
+              try:
+                  return json.loads(raw)
+              except json.JSONDecodeError as error:
+                  fail(f"XCTest result bundle {label} is not valid JSON: {error}")
+
+          def as_int(value):
+              if isinstance(value, dict):
+                  value = value.get("value")
+              return int(str(value))
+
+          modern_keys = {"totalTestCount", "passedTests", "failedTests", "skippedTests", "expectedFailures"}
+          legacy_keys = {"expected", "executed", "passed", "failed", "skipped"}
+
+          def find_summary(node):
+              if isinstance(node, dict):
+                  if modern_keys.issubset(node.keys()):
+                      return ("modern", node)
+                  if legacy_keys.issubset(node.keys()):
+                      return ("legacy", node)
+                  for value in node.values():
+                      found = find_summary(value)
+                      if found is not None:
+                          return found
+              elif isinstance(node, list):
+                  for value in node:
+                      found = find_summary(value)
+                      if found is not None:
+                          return found
+              return None
+
+          summary_result = find_summary(xcresult("summary", "summary"))
+          if summary_result is None:
+              fail("XCTest result bundle does not contain a complete test summary.")
+          summary_format, summary = summary_result
 
           expected = int(os.environ["EXPECTED_XCTEST_COUNT"])
-          actual = max(counts)
-          if actual < expected:
-              print(f"::error::Expected at least {expected} executed tests, found {actual}.", file=sys.stderr)
-              sys.exit(1)
+          if summary_format == "modern":
+              checks = (
+                  ("totalTestCount", expected),
+                  ("passedTests", expected),
+                  ("failedTests", 0),
+                  ("skippedTests", 0),
+                  ("expectedFailures", 0),
+              )
+          else:
+              checks = (
+                  ("expected", expected),
+                  ("executed", expected),
+                  ("passed", expected),
+                  ("failed", 0),
+                  ("skipped", 0),
+              )
+          for key, wanted in checks:
+              actual = as_int(summary[key])
+              if actual != wanted:
+                  fail(f"XCTest summary {key} mismatch: expected {wanted}, found {actual}.")
 
-          for suite in os.environ["REQUIRED_XCTEST_SUITES"].split(","):
-              if not re.search(r"Test Suite '" + re.escape(suite) + r"' passed", log):
-                  print(f"::error::XCTest suite did not pass: {suite}", file=sys.stderr)
-                  sys.exit(1)
+          suites = [value.strip() for value in os.environ["REQUIRED_XCTEST_SUITES"].split(",") if value.strip()]
+          try:
+              suite_counts = json.loads(os.environ["EXPECTED_XCTEST_SUITE_COUNTS"])
+          except json.JSONDecodeError as error:
+              fail(f"EXPECTED_XCTEST_SUITE_COUNTS is not valid JSON: {error}")
+
+          if set(suites) != set(suite_counts.keys()):
+              fail("XCTest suite list and expected suite counts do not match.")
+          if sum(int(value) for value in suite_counts.values()) != expected:
+              fail("Sum of expected suite counts does not match EXPECTED_XCTEST_COUNT.")
+
+          tests_json = json.dumps(xcresult("tests", "tests"))
+          target = os.environ["TEST_TARGET"]
+          pattern = re.escape(target) + r"/([A-Za-z0-9_]+Tests)/(test[A-Za-z0-9_]+)"
+          observed = {suite: set() for suite in suites}
+          for suite, test_name in re.findall(pattern, tests_json):
+              if suite in observed:
+                  observed[suite].add(test_name)
+
+          for suite in suites:
+              wanted = int(suite_counts[suite])
+              actual = len(observed[suite])
+              if actual != wanted:
+                  fail(f"XCTest suite {suite} executed {actual} tests, expected {wanted}.")
+
+          print(f"Verified {expected} executed XCTest cases across {len(suites)} suites.")
           PY
 
       - name: Upload build and XCTest logs

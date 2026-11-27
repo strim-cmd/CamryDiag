@@ -4,6 +4,7 @@ enum AdapterInitializationFailure: Equatable, Sendable, LocalizedError {
     case adapterTimeout(String)
     case commandTimeout(String)
     case connectionFailure(String)
+    case notConnected(String)
     case adapterRejected(String)
     case unableToConnect(String)
     case canError(String)
@@ -21,6 +22,7 @@ enum AdapterInitializationFailure: Equatable, Sendable, LocalizedError {
         case .adapterTimeout(let message): return message
         case .commandTimeout(let message): return message
         case .connectionFailure(let message): return message
+        case .notConnected(let message): return message
         case .adapterRejected(let message): return message.isEmpty ? "?" : message
         case .unableToConnect(let message): return message
         case .canError(let message): return message
@@ -45,6 +47,7 @@ enum AdapterInitializationState: Equatable, Sendable {
     case partiallyInitialized(AdapterInitializationFailure)
     case adapterError(AdapterInitializationFailure)
     case ecuCommunicationUnavailable(AdapterInitializationFailure)
+    case failed(AdapterInitializationFailure)
 }
 
 enum ECUCommunicationState: Equatable, Sendable {
@@ -61,14 +64,56 @@ struct AdapterTranscriptEntry: Equatable, Sendable {
     let rawResponses: [String]
 }
 
+enum AdapterInitializationCommandOutcome: Equatable, Sendable {
+    case succeeded
+    case failed(AdapterInitializationFailure)
+}
+
+struct AdapterInitializationCommandResult: Equatable, Sendable, Identifiable {
+    let sequence: Int
+    let command: String
+    let rawResponses: [String]
+    let outcome: AdapterInitializationCommandOutcome
+
+    var id: String { "\(sequence)-\(command)" }
+}
+
 struct AdapterInitializationReport: Equatable, Sendable {
     let state: AdapterInitializationState
     let adapterIdentification: String?
     let protocolBefore: String?
     let protocolAfter: String?
     let ecuCommunication: ECUCommunicationState
+    let ecuRawResponse: String?
     let failure: AdapterInitializationFailure?
+    let commands: [AdapterInitializationCommandResult]
     let transcript: [AdapterTranscriptEntry]
     let startedAt: Date
     let finishedAt: Date
+
+    init(
+        state: AdapterInitializationState,
+        adapterIdentification: String?,
+        protocolBefore: String?,
+        protocolAfter: String?,
+        ecuCommunication: ECUCommunicationState,
+        ecuRawResponse: String? = nil,
+        failure: AdapterInitializationFailure?,
+        commands: [AdapterInitializationCommandResult],
+        transcript: [AdapterTranscriptEntry],
+        startedAt: Date,
+        finishedAt: Date
+    ) {
+        self.state = state
+        self.adapterIdentification = adapterIdentification
+        self.protocolBefore = protocolBefore
+        self.protocolAfter = protocolAfter
+        self.ecuCommunication = ecuCommunication
+        self.ecuRawResponse = ecuRawResponse
+        self.failure = failure
+        self.commands = commands
+        self.transcript = transcript
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+    }
 }
