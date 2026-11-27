@@ -115,7 +115,7 @@ The workspace path and CI availability are superseded by “Current status” be
 - Exact OpenCode version and installed agent filenames are unknown.
 
 ## Current status — Stage 4.2 closeout (27.11.2026)
-STAGE 4.2 — GO / COMPLETED. Branch `opencode/setup`, HEAD `5f48f80fc0acf60bfa0da9a3affe63c56f4a8910`, CI run `45943205539`: https://github.com/strim-cmd/CamryDiag/actions/runs/45943205539.
+STAGE 4.2 — GO / COMPLETED. Verified implementation commit `5f48f80fc0acf60bfa0da9a3affe63c56f4a8910` on branch `opencode/setup`, CI run `45943205539`: https://github.com/strim-cmd/CamryDiag/actions/runs/45943205539.
 
 Confirmed CI evidence:
 - Build for iOS Simulator: PASS.
