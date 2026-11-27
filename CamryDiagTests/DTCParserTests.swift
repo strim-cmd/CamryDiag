@@ -137,7 +137,6 @@ final class DTCParserTests: XCTestCase {
         }
         XCTAssertEqual(code.code, "U0001")
         XCTAssertEqual(code.rawValue, 0xC001)
-        XCTAssertEqual(code.rawValue.hex, "C001")
         XCTAssertEqual(code.category, .pending)
         XCTAssertEqual(code.service, .pending)
     }

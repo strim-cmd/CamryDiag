@@ -131,7 +131,7 @@ final class DiagnosticsViewModel: ObservableObject {
     }
 
     func dtcSourceText(for code: DiagnosticCode) -> String {
-        "Источник: \(code.source.displayText); режим: \(code.service.rawValue); код: \(code.rawValue.hex)"
+        "Источник: \(code.source.displayText); режим: \(code.service.rawValue); код: \(code.code)"
     }
 
     private func applyInitialization(_ report: AdapterInitializationReport) {
