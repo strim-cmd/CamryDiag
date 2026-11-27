@@ -26,7 +26,9 @@ enum FreezeFramePID: UInt8, CaseIterable, Sendable {
 }
 
 enum FreezeFrameCommand {
-    private static let hexCharacters = CharacterSet.hexadecimal
+    private static let hexCharacters = CharacterSet(
+        charactersIn: "0123456789ABCDEFabcdef"
+    )
     private static let allowedPIDs = Set(FreezeFramePID.allCases.map(\.rawValue))
 
     static func make(pid: FreezeFramePID, frame: UInt8) -> String {
