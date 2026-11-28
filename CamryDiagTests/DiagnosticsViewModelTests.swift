@@ -20,7 +20,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
 
         XCTAssertGreaterThan(viewModel.sessionGeneration, generationAfterFirstConnect)
-        XCTAssertEqual(viewModel.diagnosticReport.initialization.status, .readFailed("Ошибка соединения: новый сбой"))
+        XCTAssertEqual(viewModel.diagnosticReport.initialization.status, .readFailed("новый сбой"))
         XCTAssertNil(viewModel.diagnosticReport.session.adapterIdentification)
         XCTAssertNil(viewModel.diagnosticReport.session.protocolBefore)
         XCTAssertNil(viewModel.diagnosticReport.session.protocolAfter)
@@ -67,6 +67,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         let viewModel = DiagnosticsViewModel(useCase: useCase)
 
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
         await viewModel.refreshLiveData()
         XCTAssertEqual(viewModel.diagnosticReport.liveData.status, .success)
 
@@ -88,6 +89,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         let viewModel = DiagnosticsViewModel(useCase: useCase)
 
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
         useCase.shouldSuspendLiveData = true
         let task = Task { await viewModel.refreshLiveData() }
         await waitForCondition { useCase.pendingLiveData != nil }
@@ -110,6 +112,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         let viewModel = DiagnosticsViewModel(useCase: useCase)
 
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
         useCase.shouldSuspendCodes = true
         let task = Task { await viewModel.readCodes() }
         await waitForCondition { useCase.pendingCodes != nil }
@@ -131,6 +134,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         let viewModel = DiagnosticsViewModel(useCase: useCase)
 
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
         useCase.shouldSuspendFreezeFrame = true
         let task = Task { await viewModel.readFreezeFrame(frame: 0) }
         await waitForCondition { useCase.pendingFreezeFrame != nil }
@@ -158,6 +162,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         let viewModel = DiagnosticsViewModel(useCase: useCase)
 
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
         useCase.shouldSuspendLiveData = true
         let task = Task { await viewModel.refreshLiveData() }
         await waitForCondition { useCase.pendingLiveData != nil }
@@ -199,6 +204,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         let viewModel = DiagnosticsViewModel(useCase: useCase)
 
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
         useCase.shouldSuspendLiveData = true
         let task = Task { await viewModel.refreshLiveData() }
         await waitForCondition { useCase.pendingLiveData != nil }
@@ -219,6 +225,7 @@ final class DiagnosticsViewModelTests: XCTestCase {
         let viewModel = DiagnosticsViewModel(useCase: useCase)
 
         await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
         useCase.shouldSuspendLiveData = true
         let task = Task { await viewModel.refreshLiveData() }
         await waitForCondition { useCase.pendingLiveData != nil }
