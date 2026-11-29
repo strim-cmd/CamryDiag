@@ -238,7 +238,7 @@ final class DiagnosticLoggingInstrumentationTests: XCTestCase {
         let useCase = DiagnosticsUseCase(session: session, logger: logger)
         let viewModel = DiagnosticsViewModel(useCase: useCase, logger: logger)
 
-        await viewModel.toggleConnection(host: "127.0.0.1", port: 35000)
+        await viewModel.toggleConnection(host: "127.0.0.1", port: "35000")
         try await waitUntil { viewModel.isConnected }
         await viewModel.refreshLiveData()
         try await waitUntil {
@@ -258,7 +258,7 @@ final class DiagnosticLoggingInstrumentationTests: XCTestCase {
 
         let connectSession = connectStart?.sessionIdentifier ?? ""
         let connectOperation = connectStart?.operationIdentifier ?? ""
-        let initCommands = Set(logger.events.compactMap { event in
+        let initCommands: Set<String> = Set(logger.events.compactMap { event in
             guard event.name == "commandTransmitted",
                   event.sessionIdentifier == connectSession,
                   event.operationIdentifier == connectOperation else { return nil }
@@ -303,7 +303,7 @@ final class DiagnosticLoggingInstrumentationTests: XCTestCase {
             XCTAssertEqual(transmitted?.commandIdentifier, received?.commandIdentifier)
         }
 
-        let decodedCommands = logger.events.compactMap { event in
+        let decodedCommands: [String] = logger.events.compactMap { event in
             guard event.name == "liveParameterDecoded" else { return nil }
             return event.commandIdentifier
         }

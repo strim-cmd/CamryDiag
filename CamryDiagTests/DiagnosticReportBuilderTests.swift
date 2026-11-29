@@ -1043,14 +1043,17 @@ final class DiagnosticReportBuilderTests: XCTestCase {
         )
 
         let initReport = report.initialization
+        let commandResponses: [String] = initReport.commands.flatMap { $0.rawResponses }
+        let transcriptResponses: [String] = initReport.transcript.flatMap { $0.rawResponses }
+        let logTexts: [String] = report.logs.map { $0.text }
         let serialized = [
             initReport.adapterIdentification ?? "",
             initReport.protocolBefore ?? "",
             initReport.protocolAfter ?? "",
             initReport.ecuRawResponse ?? "",
-            initReport.commands.flatMap(\.rawResponses).joined(separator: " "),
-            initReport.transcript.flatMap(\.rawResponses).joined(separator: " "),
-            report.logs.map(\.text).joined(separator: " ")
+            commandResponses.joined(separator: " "),
+            transcriptResponses.joined(separator: " "),
+            logTexts.joined(separator: " ")
         ].joined(separator: " ")
 
         XCTAssertFalse(serialized.contains("adapter-secret"))
