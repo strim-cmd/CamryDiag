@@ -1377,7 +1377,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             resumeCommandLocked(id: id, .success(payload), startNext: false)
             return true
         case .noData:
-            resumeCommandLocked(id: id, .failure(ELMError.noData), startNext: false)
+            resumeCommandLocked(id: id, .failure(ELMError.noData()), startNext: false)
             return true
         case .adapterError(let message):
             resumeCommandLocked(id: id, .failure(ELMError.adapterError(message)), startNext: false)

@@ -42,7 +42,7 @@ final class PIDDiscoveryTests: XCTestCase {
 
     func testNoDataOnFirstRangeFailsDiscovery() async throws {
         let session = FakeDiagnosticSession()
-        session.setError(ELMError.noData, for: "0100")
+        session.setError(ELMError.noData(), for: "0100")
 
         let result = await DiagnosticsUseCase(session: session).discoverSupportedPIDs()
 
@@ -55,7 +55,7 @@ final class PIDDiscoveryTests: XCTestCase {
     func testNoDataOnLaterRangePartiallyDiscovers() async throws {
         let session = FakeDiagnosticSession()
         session.setResponse("410000000001>", for: "0100")
-        session.setError(ELMError.noData, for: "0120")
+        session.setError(ELMError.noData(), for: "0120")
 
         let result = await DiagnosticsUseCase(session: session).discoverSupportedPIDs()
 

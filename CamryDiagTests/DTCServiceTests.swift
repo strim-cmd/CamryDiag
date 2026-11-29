@@ -40,7 +40,7 @@ final class DTCServiceTests: XCTestCase {
 
     func testNoDataBecomesUnavailable() async {
         let session = FakeDiagnosticSession()
-        session.setError(ELMError.noData, for: OBDCommand.readPendingCodes.rawValue)
+        session.setError(ELMError.noData(), for: OBDCommand.readPendingCodes.rawValue)
 
         let result = await DiagnosticsUseCase(session: session).readCodes()
 
@@ -83,7 +83,7 @@ final class DTCServiceTests: XCTestCase {
     func testEmptyIsOnlyFromPositiveResponse() async {
         let session = FakeDiagnosticSession()
         session.setResponse("4300000000000000>", for: OBDCommand.readCodes.rawValue)
-        session.setError(ELMError.noData, for: OBDCommand.readPendingCodes.rawValue)
+        session.setError(ELMError.noData(), for: OBDCommand.readPendingCodes.rawValue)
         session.setResponse("7F0A11>", for: OBDCommand.readPermanentCodes.rawValue)
 
         let result = await DiagnosticsUseCase(session: session).readCodes()

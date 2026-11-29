@@ -71,7 +71,7 @@ final class FreezeFrameServiceTests: XCTestCase {
         let session = configuredSession(frame: 0x00)
         session.setResponse("420000BE3EA813>", for: FreezeFrameCommand.make(pid: .supportedPIDs, frame: 0))
         session.setResponse("4202000133>", for: FreezeFrameCommand.make(pid: .triggeringDTC, frame: 0))
-        session.setError(ELMError.noData, for: FreezeFrameCommand.make(pid: .rpm, frame: 0))
+        session.setError(ELMError.noData(), for: FreezeFrameCommand.make(pid: .rpm, frame: 0))
         session.setResponse("42050050>", for: FreezeFrameCommand.make(pid: .coolant, frame: 0))
         session.setResponse("420D003C>", for: FreezeFrameCommand.make(pid: .speed, frame: 0))
 
@@ -87,7 +87,7 @@ final class FreezeFrameServiceTests: XCTestCase {
 
     func testNoDataForSupportProbeIsUnavailable() async throws {
         let session = FakeDiagnosticSession()
-        session.setError(ELMError.noData, for: FreezeFrameCommand.make(pid: .supportedPIDs, frame: 0))
+        session.setError(ELMError.noData(), for: FreezeFrameCommand.make(pid: .supportedPIDs, frame: 0))
 
         let result = await DiagnosticsUseCase(session: session).readFreezeFrame(frame: 0)
 

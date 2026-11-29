@@ -134,7 +134,7 @@ final class DiagnosticsUseCaseTests: XCTestCase {
     func testAdapterErrorIsMappedToDomainFailure() async throws {
         let session = FakeDiagnosticSession()
         session.setError(ELMError.adapterError("CAN ERROR"), for: OBDCommand.readCodes.rawValue)
-        session.setError(ELMError.noData, for: OBDCommand.readPendingCodes.rawValue)
+        session.setError(ELMError.noData(), for: OBDCommand.readPendingCodes.rawValue)
 
         let result = await DiagnosticsUseCase(session: session).readCodes()
 

@@ -46,7 +46,7 @@ final class PIDAvailabilityTests: XCTestCase {
 
     func testNoDataReadDoesNotBecomeUnsupported() async throws {
         let session = supportedDiscoverySession()
-        session.setError(ELMError.noData, for: "010C")
+        session.setError(ELMError.noData(), for: "010C")
         let useCase = DiagnosticsUseCase(session: session)
         _ = await useCase.discoverSupportedPIDs()
 
@@ -91,7 +91,7 @@ final class PIDAvailabilityTests: XCTestCase {
 
     func testReadErrorDoesNotChangeUnknownSupport() async throws {
         let session = FakeDiagnosticSession()
-        session.setError(ELMError.noData, for: "010C")
+        session.setError(ELMError.noData(), for: "010C")
         let useCase = DiagnosticsUseCase(session: session)
         useCase.pidSupportCache.update(completedReport(supported: [], processed: []))
 
