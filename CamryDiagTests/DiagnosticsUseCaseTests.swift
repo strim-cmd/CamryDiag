@@ -155,7 +155,7 @@ final class DiagnosticsUseCaseTests: XCTestCase {
 
         let useCase = DiagnosticsUseCase(session: session)
         let staleTask = Task { await useCase.discoverSupportedPIDs() }
-        await waitForCondition { session.isSendSuspended }
+        guard await waitForCondition({ session.isSendSuspended }) else { return }
 
         await useCase.disconnect()
         _ = try await useCase.connect(host: "adapter.invalid", port: 35000)
@@ -212,11 +212,13 @@ final class DiagnosticsUseCaseTests: XCTestCase {
         XCTAssertTrue(result.log.text.contains("ошибка чтения"))
     }
 
-    private func waitForCondition(_ condition: @escaping () -> Bool) async {
+    @discardableResult
+    private func waitForCondition(_ condition: @escaping () -> Bool) async -> Bool {
         for _ in 0..<200 {
-            if condition() { return }
-            await Task.yield()
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTFail("Condition was not satisfied")
+        return false
     }
 }

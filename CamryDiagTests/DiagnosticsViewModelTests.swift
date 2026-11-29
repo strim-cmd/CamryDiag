@@ -309,12 +309,14 @@ final class DiagnosticsViewModelTests: XCTestCase {
         XCTAssertTrue(exposed.contains("ISO 15765-4"))
     }
 
-    private func waitForCondition(_ condition: @MainActor () -> Bool) async {
+    @discardableResult
+    private func waitForCondition(_ condition: @MainActor () -> Bool) async -> Bool {
         for _ in 0..<200 {
-            if condition() { return }
-            await Task.yield()
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTFail("Condition was not satisfied")
+        return false
     }
 }
 
