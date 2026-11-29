@@ -600,7 +600,13 @@ final class DiagnosticFileLogStore: DiagnosticEventLogging, DiagnosticLogReading
             throw DiagnosticLogStorageError.recoveryFailed
         }
         let hasTrailingNewline = data.last == 0x0A
-        let segments: [Data] = data.split(separator: UInt8(0x0A), maxSplits: Int.max, omittingEmptySubsequences: false).map(Data.init)
+        var segments: [Data] = []
+        var segmentStart = data.startIndex
+        for index in data.indices where data[index] == 0x0A {
+            segments.append(Data(data[segmentStart..<index]))
+            segmentStart = data.index(after: index)
+        }
+        segments.append(Data(data[segmentStart...]))
         var validLines: [String] = []
         var result = FileRecoveryResult()
 
