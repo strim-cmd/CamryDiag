@@ -229,6 +229,22 @@ final class ELMInitializationTests: XCTestCase {
         }
     }
 
+    func testAdapterControlledFieldsAreSanitizedBeforeReportMapping() async throws {
+        var steps = ELMInitializationFixtures.responseSequence()
+        steps[6] = ("ATI", ["ELM327 Bearer abc%20def password: hunter2"])
+        steps[7] = ("ATDP", ["ISO 15765-4 Authorization: Basic abc123 ssid: OfficeWiFi"])
+
+        let (report, _) = try await driveInitialization(steps)
+
+        XCTAssertTrue(report.adapterIdentification?.contains("ELM327") == true)
+        XCTAssertFalse(report.adapterIdentification?.contains("abc%20def") == true)
+        XCTAssertFalse(report.adapterIdentification?.contains("hunter2") == true)
+        XCTAssertTrue(report.protocolBefore?.contains("ISO 15765-4") == true)
+        XCTAssertFalse(report.protocolBefore?.contains("abc123") == true)
+        XCTAssertFalse(report.protocolBefore?.contains("OfficeWiFi") == true)
+        XCTAssertTrue(report.transcript.first { $0.command == "ATI" }?.rawResponses.first?.contains("hunter2") == true)
+    }
+
     private func connectedClient(
         commandTimeout: TimeInterval = 1
     ) async throws -> (ELM327Client, FakeELMTransport) {

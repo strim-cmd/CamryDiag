@@ -14,11 +14,33 @@ enum ELMError: LocalizedError, Sendable {
     case bufferOverflow
     case connectionFailed(String)
     case emptyResponse
-    case noData
+    case noData(String? = nil)
     case adapterError(String)
     case negativeResponse
     case unexpectedResponse(String)
     case multipleResponses
+
+    var logIdentifier: String {
+        switch self {
+        case .invalidAddress: return "invalidAddress"
+        case .notConnected: return "notConnected"
+        case .commandInProgress: return "commandInProgress"
+        case .queueFull: return "queueFull"
+        case .connectInProgress: return "connectInProgress"
+        case .invalidCommand: return "invalidCommand"
+        case .timeout: return "timeout"
+        case .cancelled: return "cancelled"
+        case .disconnected: return "disconnected"
+        case .bufferOverflow: return "bufferOverflow"
+        case .connectionFailed: return "connectionFailed"
+        case .emptyResponse: return "emptyResponse"
+        case .noData: return "noData"
+        case .adapterError: return "adapterError"
+        case .negativeResponse: return "negativeResponse"
+        case .unexpectedResponse: return "unexpectedResponse"
+        case .multipleResponses: return "multipleResponses"
+        }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -34,6 +56,7 @@ enum ELMError: LocalizedError, Sendable {
         case .bufferOverflow: return "Ответ адаптера превысил допустимый размер."
         case .connectionFailed(let message): return "Ошибка соединения: \(message)"
         case .emptyResponse: return "Адаптер не вернул ответ."
+        case .noData(let message?): return message
         case .noData: return "Адаптер не получил ответа от ECU."
         case .adapterError(let message): return "Ошибка адаптера: \(message)"
         case .negativeResponse: return "ECU вернул отрицательный ответ."
@@ -68,6 +91,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         let id: UInt64
         let sequence: UInt64
         let command: String
+        let correlation: DiagnosticCorrelation?
         let continuation: CheckedContinuation<String, Error>
         var timeout: DispatchWorkItem?
         var isSent = false
@@ -76,11 +100,13 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             id: UInt64,
             sequence: UInt64,
             command: String,
+            correlation: DiagnosticCorrelation?,
             continuation: CheckedContinuation<String, Error>
         ) {
             self.id = id
             self.sequence = sequence
             self.command = command
+            self.correlation = correlation
             self.continuation = continuation
         }
     }
@@ -90,6 +116,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         let expectedGeneration: UInt64
         let payload: Data
         let command: String
+        let correlation: DiagnosticCorrelation?
         let continuation: CheckedContinuation<String, Error>
     }
 
@@ -97,6 +124,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     private let transport: ELMTransport
     private let connectTimeout: TimeInterval
     private let commandTimeout: TimeInterval
+    private let logger: DiagnosticEventLogging
     private let maxReceiveBufferBytes = 64 * 1024
     private let maxUnsolicitedFrames = 16
     private let maxRawFrames = 128
@@ -135,6 +163,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     private var connectContinuation: CheckedContinuation<Void, Error>?
     private var connectWorkItem: DispatchWorkItem?
     private var connectAttemptID: UInt64?
+    private var activeConnectionCorrelation: DiagnosticCorrelation?
     private var generation: UInt64 = 0
     private var activeSequence: UInt64 = 0
     private var nextConnectAttemptID: UInt64 = 0
@@ -146,15 +175,67 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     init(
         transport: ELMTransport,
         connectTimeout: TimeInterval = 10,
-        commandTimeout: TimeInterval = 10
+        commandTimeout: TimeInterval = 10,
+        logger: DiagnosticEventLogging = NoOpDiagnosticEventLogger()
     ) {
         self.transport = transport
         self.connectTimeout = connectTimeout
         self.commandTimeout = commandTimeout
+        self.logger = logger
     }
 
-    func connect(host: String, port: UInt16) async throws {
+    private func recordLog(
+        category: DiagnosticLogCategory,
+        severity: DiagnosticLogSeverity,
+        name: String,
+        message: String,
+        sessionIdentifier: String? = nil,
+        operationIdentifier: String? = nil,
+        commandIdentifier: String? = nil,
+        correlation: DiagnosticCorrelation? = nil,
+        metadata: [String: String] = [:],
+        rawRequest: String? = nil,
+        rawResponse: String? = nil,
+        errorClass: DiagnosticLogErrorClass? = nil
+    ) {
+        let resolvedCorrelation = correlation ?? activeConnectionCorrelation
+        logger.record(
+            DiagnosticLogEvent(
+                category: category,
+                severity: severity,
+                name: name,
+                sessionIdentifier: resolvedCorrelation?.sessionIdentifier ?? sessionIdentifier,
+                operationIdentifier: resolvedCorrelation?.operationIdentifier ?? operationIdentifier,
+                commandIdentifier: resolvedCorrelation?.commandIdentifier ?? commandIdentifier,
+                message: message,
+                metadata: metadata,
+                rawRequest: rawRequest,
+                rawResponse: rawResponse,
+                errorClass: errorClass
+            )
+        )
+    }
+
+    private static func logErrorClass(for error: ELMError) -> DiagnosticLogErrorClass {
+        switch error {
+        case .timeout: return .timeout
+        case .cancelled: return .cancellation
+        case .adapterError, .connectionFailed, .bufferOverflow, .notConnected, .disconnected: return .transport
+        case .negativeResponse, .unexpectedResponse, .multipleResponses, .noData, .emptyResponse: return .protocolError
+        case .invalidAddress, .invalidCommand, .commandInProgress, .queueFull, .connectInProgress: return .protocolError
+        }
+    }
+
+    func connect(host: String, port: UInt16, correlation: DiagnosticCorrelation? = nil) async throws {
         guard ELMEndpointValidator.isAllowed(host: host) else {
+            recordLog(
+                category: .connection,
+                severity: .warning,
+                name: "connectionAttemptRejected",
+                message: "Адрес адаптера отклонён проверкой локальной сети.",
+                correlation: correlation,
+                errorClass: .protocolError
+            )
             throw ELMError.invalidAddress
         }
 
@@ -171,6 +252,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
                         expectedGeneration: expectedGeneration,
                         host: host,
                         port: port,
+                        correlation: correlation,
                         continuation: continuation
                     )
                 }
@@ -183,24 +265,44 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func disconnect() async {
+    func disconnect(correlation: DiagnosticCorrelation? = nil) async {
+        recordLog(
+            category: .connection,
+            severity: .info,
+            name: "connectionDisconnectRequested",
+            message: "Запрошено закрытие соединения с адаптером.",
+            correlation: correlation ?? activeConnectionCorrelation
+        )
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async { [weak self] in
                 guard let self else {
                     continuation.resume()
                     return
                 }
-                self.teardownLocked(error: .disconnected, status: "Не подключено")
+                self.teardownLocked(
+                    error: .disconnected,
+                    status: "Не подключено",
+                    correlation: correlation ?? self.activeConnectionCorrelation
+                )
                 continuation.resume()
             }
         }
     }
 
-    func send(_ command: String) async throws -> String {
+    func send(_ command: String, correlation: DiagnosticCorrelation? = nil) async throws -> String {
         guard !command.isEmpty,
               allowedCommands.contains(command) || FreezeFrameCommand.isAllowed(command),
               command.unicodeScalars.allSatisfy({ $0.value < 0x80 && $0.value != 0x0D && $0.value != 0x0A }),
               let payload = (command + "\r").data(using: .ascii) else {
+            recordLog(
+                category: .elm327,
+                severity: .warning,
+                name: "commandRejected",
+                message: "Команда отклонена локальной проверкой разрешённых команд.",
+                correlation: correlation,
+                rawRequest: command,
+                errorClass: .protocolError
+            )
             throw ELMError.invalidCommand
         }
 
@@ -217,6 +319,7 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
                         expectedGeneration: expectedGeneration,
                         payload: payload,
                         command: command,
+                        correlation: correlation,
                         continuation: continuation
                     )
                 }
@@ -229,9 +332,18 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         }
     }
 
-    func initialize() async -> ELMInitializationReport {
+    func initialize(correlation: DiagnosticCorrelation? = nil) async -> ELMInitializationReport {
         _ = takeRawFrames()
         let startedAt = Date()
+        let operationID = correlation?.operationIdentifier ?? "init-\(UUID().uuidString)"
+        recordLog(
+            category: .elm327,
+            severity: .info,
+            name: "initializationStarted",
+            message: "Начата разрешённая последовательность инициализации ELM327.",
+            correlation: correlation,
+            metadata: ["atCommandCount": "8", "probe": OBDCommand.supportedPIDs.rawValue]
+        )
         var steps: [ELMInitializationStep] = []
         var transcript: [ELMTranscriptEntry] = []
         var adapterIdentification: String?
@@ -242,19 +354,51 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
         let atCommands = ["ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0", "ATI", "ATDP"]
         for command in atCommands {
-            let execution = await runInitializationCommand(command)
+            let execution = await runInitializationCommand(
+                command,
+                correlation: correlation?.withCommandIdentifier("init-\(command)-\(UUID().uuidString)")
+            )
             append(execution, command: command, to: &steps, and: &transcript)
 
             switch execution.result {
             case .success(let response):
-                let value = Self.cleanedResponse(response)
+                let value = DiagnosticLogSanitizer.text(Self.cleanedResponse(response))
                 if command == "ATI" {
                     adapterIdentification = value.isEmpty ? nil : value
+                    recordLog(
+                        category: .elm327,
+                        severity: .info,
+                        name: "adapterIdentification",
+                        message: value.isEmpty ? "Адаптер не сообщил идентификацию." : "Идентификация адаптера получена.",
+                        operationIdentifier: operationID,
+                        commandIdentifier: command,
+                        correlation: correlation,
+                        metadata: ["identified": value.isEmpty ? "false" : "true"]
+                    )
                 }
                 if command == "ATDP" {
                     protocolBefore = value.isEmpty ? nil : value
+                    recordLog(
+                        category: .elm327,
+                        severity: .info,
+                        name: "protocolBeforeProbe",
+                        message: value.isEmpty ? "Протокол до запроса не сообщён." : "Протокол до запроса получен.",
+                        operationIdentifier: operationID,
+                        commandIdentifier: command,
+                        correlation: correlation
+                    )
                 }
             case .failure(let failure):
+                recordLog(
+                    category: .elm327,
+                    severity: .error,
+                    name: "initializationCommandFailed",
+                    message: DiagnosticLogSanitizer.text("Команда \(command) завершилась ошибкой: \(failure.description)."),
+                    operationIdentifier: operationID,
+                    commandIdentifier: command,
+                    correlation: correlation,
+                    errorClass: .adapter
+                )
                 return makeReport(
                     outcome: .adapterError(failure),
                     adapterIdentification: adapterIdentification,
@@ -269,7 +413,10 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             }
         }
 
-        let obdExecution = await runInitializationCommand(OBDCommand.supportedPIDs.rawValue)
+        let obdExecution = await runInitializationCommand(
+            OBDCommand.supportedPIDs.rawValue,
+            correlation: correlation?.withCommandIdentifier("init-\(OBDCommand.supportedPIDs.rawValue)-\(UUID().uuidString)")
+        )
         append(
             obdExecution,
             command: OBDCommand.supportedPIDs.rawValue,
@@ -281,6 +428,17 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         case .success(let response):
             let probe = OBDParser.classifySupportedPIDProbe(response)
             rawObdResponse = probe.rawResponse
+            recordLog(
+                category: .obd,
+                severity: probe.classification == .valid ? .info : .warning,
+                name: "ecuCommunicationClassified",
+                message: "Результат проверки связи с ECU: \(probe.classification.logIdentifier).",
+                operationIdentifier: operationID,
+                commandIdentifier: OBDCommand.supportedPIDs.rawValue,
+                correlation: correlation,
+                metadata: ["classification": probe.classification.logIdentifier],
+                rawResponse: probe.rawResponse
+            )
             switch probe.classification {
             case .valid:
                 ecuCommunication = .responded(rawResponse: probe.rawResponse)
@@ -294,6 +452,17 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         case .failure(let failure):
             rawObdResponse = obdExecution.rawResponses.last
             ecuCommunication = .failed(failure, rawResponse: rawObdResponse)
+            recordLog(
+                category: .obd,
+                severity: .error,
+                name: "ecuProbeFailed",
+                message: DiagnosticLogSanitizer.text("Проверка связи с ECU завершилась ошибкой: \(failure.description)."),
+                operationIdentifier: operationID,
+                commandIdentifier: OBDCommand.supportedPIDs.rawValue,
+                correlation: correlation,
+                rawResponse: rawObdResponse,
+                errorClass: .protocolError
+            )
             if failure.isFatal {
                 return makeReport(
                     outcome: .adapterError(failure),
@@ -309,13 +478,35 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             }
         }
 
-        let protocolExecution = await runInitializationCommand("ATDP")
+        let protocolExecution = await runInitializationCommand(
+            "ATDP",
+            correlation: correlation?.withCommandIdentifier("init-ATDP-\(UUID().uuidString)")
+        )
         append(protocolExecution, command: "ATDP", to: &steps, and: &transcript)
         switch protocolExecution.result {
         case .success(let response):
-            let value = Self.cleanedResponse(response)
+            let value = DiagnosticLogSanitizer.text(Self.cleanedResponse(response))
             protocolAfter = value.isEmpty ? nil : value
+            recordLog(
+                category: .elm327,
+                severity: .info,
+                name: "protocolAfterProbe",
+                message: value.isEmpty ? "Протокол после запроса не сообщён." : "Протокол после запроса получен.",
+                operationIdentifier: operationID,
+                commandIdentifier: "ATDP",
+                correlation: correlation
+            )
         case .failure(let failure):
+            recordLog(
+                category: .elm327,
+                severity: .error,
+                name: "initializationCommandFailed",
+                message: DiagnosticLogSanitizer.text("Команда ATDP завершилась ошибкой: \(failure.description)."),
+                operationIdentifier: operationID,
+                commandIdentifier: "ATDP",
+                correlation: correlation,
+                errorClass: .adapter
+            )
             return makeReport(
                 outcome: .partiallyInitialized(failure),
                 adapterIdentification: adapterIdentification,
@@ -336,6 +527,19 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             outcome = .initialized
         }
 
+        recordLog(
+            category: .elm327,
+            severity: outcome == .initialized ? .info : .warning,
+            name: "initializationCompleted",
+            message: "Инициализация завершена: \(outcome.logIdentifier).",
+            operationIdentifier: operationID,
+            correlation: correlation,
+            metadata: [
+                "outcome": outcome.logIdentifier,
+                "steps": "\(steps.count)",
+                "durationMs": "\(Int(Date().timeIntervalSince(startedAt) * 1000))"
+            ]
+        )
         return makeReport(
             outcome: outcome,
             adapterIdentification: adapterIdentification,
@@ -366,11 +570,12 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     }
 
     private func runInitializationCommand(
-        _ command: String
+        _ command: String,
+        correlation: DiagnosticCorrelation? = nil
     ) async -> (rawResponses: [String], result: Result<String, ELMInitializationFailure>) {
         _ = takeRawFrames()
         do {
-            let response = try await send(command)
+            let response = try await send(command, correlation: correlation)
             var rawResponses = takeRawFrames().map(\.text)
             if rawResponses.isEmpty {
                 rawResponses.append(response)
@@ -464,29 +669,93 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         expectedGeneration: UInt64,
         host: String,
         port: UInt16,
+        correlation: DiagnosticCorrelation?,
         continuation: CheckedContinuation<Void, Error>
     ) {
+        let sessionID = "generation-\(expectedGeneration)"
+        let operationID = "connect-\(attemptID)"
+        let effectiveCorrelation = correlation ?? DiagnosticCorrelation(
+            sessionIdentifier: sessionID,
+            operationIdentifier: operationID
+        )
+        activeConnectionCorrelation = effectiveCorrelation
+        recordLog(
+            category: .connection,
+            severity: .info,
+            name: "connectionAttemptStarted",
+            message: "Начата попытка подключения к настроенному адаптеру.",
+            sessionIdentifier: sessionID,
+            operationIdentifier: operationID,
+            correlation: effectiveCorrelation,
+            metadata: ["endpointKind": "configured"]
+        )
+
         if cancelledConnectAttempts.remove(attemptID) != nil {
+            recordLog(
+                category: .connection,
+                severity: .warning,
+                name: "connectionAttemptCancelled",
+                message: "Попытка подключения отменена до начала.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                errorClass: .cancellation
+            )
             continuation.resume(throwing: ELMError.cancelled)
             return
         }
 
         if phase == .connecting {
+            recordLog(
+                category: .connection,
+                severity: .warning,
+                name: "connectionAttemptRejected",
+                message: "Подключение уже выполняется.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                errorClass: .protocolError
+            )
             continuation.resume(throwing: ELMError.connectInProgress)
             return
         }
 
         guard generation == expectedGeneration else {
+            recordLog(
+                category: .connection,
+                severity: .warning,
+                name: "connectionAttemptRejected",
+                message: "Попытка подключения устарела из-за смены генерации.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                errorClass: .cancellation
+            )
             continuation.resume(throwing: ELMError.disconnected)
             return
         }
 
         if phase == .ready {
+            recordLog(
+                category: .connection,
+                severity: .info,
+                name: "connectionReplaced",
+                message: "Существующее соединение закрыто перед новой попыткой.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID
+            )
             teardownLocked(error: .disconnected, status: "Не подключено")
         }
 
+        let previousGeneration = generation
         generation += 1
         let currentGeneration = generation
+        recordLog(
+            category: .connection,
+            severity: .debug,
+            name: "sessionGenerationAdvanced",
+            message: "Генерация сессии увеличена перед подключением.",
+            sessionIdentifier: "generation-\(currentGeneration)",
+            operationIdentifier: operationID,
+            metadata: ["from": "\(previousGeneration)", "to": "\(currentGeneration)"]
+        )
         phase = .connecting
         connectAttemptID = attemptID
         connectContinuation = continuation
@@ -532,20 +801,54 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             connectWorkItem?.cancel()
             connectWorkItem = nil
             phase = .ready
+            recordLog(
+                category: .connection,
+                severity: .info,
+                name: "connectionEstablished",
+                message: "TCP-соединение с адаптером установлено.",
+                sessionIdentifier: "generation-\(currentGeneration)",
+                operationIdentifier: "connect-\(attemptID)"
+            )
             publish(isConnected: true, status: "Соединение установлено")
             resumeConnectLocked(attemptID, .success(()))
             startReceiveLocked(generation: currentGeneration)
         case .waiting(let message):
             guard phase == .connecting else { return }
-            publish(isConnected: false, status: "Ожидание сети: \(message)")
+            recordLog(
+                category: .connection,
+                severity: .info,
+                name: "connectionWaiting",
+                message: DiagnosticLogSanitizer.text("Ожидание сети: \(message)"),
+                sessionIdentifier: "generation-\(currentGeneration)",
+                operationIdentifier: "connect-\(attemptID)"
+            )
+            publish(isConnected: false, status: DiagnosticLogSanitizer.text("Ожидание сети: \(message)"))
         case .failed(let failure):
             let error = mapTransportFailure(failure)
+            recordLog(
+                category: .connection,
+                severity: .error,
+                name: "transportFailure",
+                message: DiagnosticLogSanitizer.text("Транспорт сообщил об ошибке: \(failure.localizedDescription)."),
+                sessionIdentifier: "generation-\(currentGeneration)",
+                operationIdentifier: "connect-\(attemptID)",
+                errorClass: Self.logErrorClass(for: error)
+            )
             if phase == .connecting {
                 failConnectLocked(error: error)
             } else {
                 handleTransportFailureLocked(error: error, generation: currentGeneration)
             }
         case .cancelled:
+            recordLog(
+                category: .connection,
+                severity: .warning,
+                name: "transportCancelled",
+                message: "Транспорт отменил операцию.",
+                sessionIdentifier: "generation-\(currentGeneration)",
+                operationIdentifier: "connect-\(attemptID)",
+                errorClass: .cancellation
+            )
             if phase == .connecting {
                 failConnectLocked(error: .cancelled)
             } else {
@@ -560,8 +863,17 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
     private func failConnectLocked(error: ELMError) {
         guard let attemptID = connectAttemptID else { return }
+        recordLog(
+            category: .connection,
+            severity: .error,
+            name: "connectionFailed",
+            message: DiagnosticLogSanitizer.text("Подключение не удалось: \(error.localizedDescription)"),
+            sessionIdentifier: "generation-\(generation)",
+            operationIdentifier: "connect-\(attemptID)",
+            errorClass: Self.logErrorClass(for: error)
+        )
         resumeConnectLocked(attemptID, .failure(error))
-        teardownLocked(error: error, status: error.localizedDescription)
+        teardownLocked(error: error, status: DiagnosticLogSanitizer.errorDescription(error))
     }
 
     private func cancelConnectLocked(attemptID: UInt64) {
@@ -590,24 +902,82 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         expectedGeneration: UInt64,
         payload: Data,
         command: String,
+        correlation: DiagnosticCorrelation?,
         continuation: CheckedContinuation<String, Error>
     ) {
+        let sessionID = "generation-\(expectedGeneration)"
+        let operationID = correlation?.operationIdentifier ?? "send-\(id)"
+        let commandID = correlation?.commandIdentifier ?? "cmd-\(id)"
+        let effectiveCorrelation = correlation ?? DiagnosticCorrelation(
+            sessionIdentifier: sessionID,
+            operationIdentifier: operationID,
+            commandIdentifier: commandID
+        )
         if cancelledCommands.remove(id) != nil {
+            recordLog(
+                category: .elm327,
+                severity: .warning,
+                name: "commandCancelled",
+                message: "Команда отменена до постановки в очередь.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                rawRequest: command,
+                errorClass: .cancellation
+            )
             continuation.resume(throwing: ELMError.cancelled)
             return
         }
 
         guard generation == expectedGeneration else {
+            recordLog(
+                category: .elm327,
+                severity: .warning,
+                name: "commandRejected",
+                message: "Команда отклонена из-за смены генерации сессии.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                rawRequest: command,
+                errorClass: .cancellation
+            )
             continuation.resume(throwing: ELMError.disconnected)
             return
         }
 
         guard phase == .ready else {
+            recordLog(
+                category: .elm327,
+                severity: .warning,
+                name: "commandRejected",
+                message: "Команда отклонена: соединение не готово.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                rawRequest: command,
+                errorClass: .transport
+            )
             continuation.resume(throwing: ELMError.notConnected)
             return
         }
 
         guard Self.canEnqueue(queuedCount: commandQueue.count) else {
+            recordLog(
+                category: .elm327,
+                severity: .warning,
+                name: "commandRejected",
+                message: "Очередь команд заполнена.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                metadata: ["queued": "\(commandQueue.count)"],
+                rawRequest: command,
+                errorClass: .protocolError
+            )
             continuation.resume(throwing: ELMError.queueFull)
             return
         }
@@ -617,10 +987,23 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             expectedGeneration: expectedGeneration,
             payload: payload,
             command: command,
+            correlation: effectiveCorrelation,
             continuation: continuation
         )
 
         if pending != nil {
+            recordLog(
+                category: .elm327,
+                severity: .debug,
+                name: "commandQueued",
+                message: "Команда поставлена в последовательную очередь.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                metadata: ["queued": "\(commandQueue.count + 1)"],
+                rawRequest: command
+            )
             commandQueue.append(queued)
             return
         }
@@ -635,29 +1018,86 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     }
 
     private func startCommandLocked(_ queued: QueuedCommand) {
+        let sessionID = "generation-\(queued.expectedGeneration)"
+        let operationID = queued.correlation?.operationIdentifier ?? "send-\(queued.id)"
+        let commandID = queued.correlation?.commandIdentifier ?? "cmd-\(queued.id)"
+        let effectiveCorrelation = queued.correlation ?? DiagnosticCorrelation(
+            sessionIdentifier: sessionID,
+            operationIdentifier: operationID,
+            commandIdentifier: commandID
+        )
         if cancelledCommands.remove(queued.id) != nil {
+            recordLog(
+                category: .elm327,
+                severity: .warning,
+                name: "commandCancelled",
+                message: "Команда отменена перед отправкой.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                rawRequest: queued.command,
+                errorClass: .cancellation
+            )
             queued.continuation.resume(throwing: ELMError.cancelled)
             startNextCommandLocked()
             return
         }
 
         guard generation == queued.expectedGeneration else {
+            recordLog(
+                category: .elm327,
+                severity: .debug,
+                name: "staleCommandRejected",
+                message: "Команда отклонена как устаревшая после смены сессии.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                rawRequest: queued.command,
+                errorClass: .cancellation
+            )
             queued.continuation.resume(throwing: ELMError.disconnected)
             startNextCommandLocked()
             return
         }
 
         guard phase == .ready else {
+            recordLog(
+                category: .elm327,
+                severity: .warning,
+                name: "commandRejected",
+                message: "Команда отклонена: соединение закрыто.",
+                sessionIdentifier: sessionID,
+                operationIdentifier: operationID,
+                commandIdentifier: commandID,
+                correlation: effectiveCorrelation,
+                rawRequest: queued.command,
+                errorClass: .transport
+            )
             queued.continuation.resume(throwing: ELMError.notConnected)
             startNextCommandLocked()
             return
         }
 
+        recordLog(
+            category: .elm327,
+            severity: .info,
+            name: "commandTransmitted",
+            message: "Разрешённая команда ELM327 отправлена.",
+            sessionIdentifier: sessionID,
+            operationIdentifier: operationID,
+            commandIdentifier: commandID,
+            correlation: effectiveCorrelation,
+            metadata: ["generation": "\(queued.expectedGeneration)"],
+            rawRequest: queued.command
+        )
         preSendBuffers.removeAll()
         pending = PendingCommand(
             id: queued.id,
             sequence: activeSequence + 1,
             command: queued.command,
+            correlation: queued.correlation,
             continuation: queued.continuation
         )
         sweepOrphanedBufferTailsLocked(includingActive: true)
@@ -669,8 +1109,20 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
                 guard self.generation == currentGeneration,
                       self.pending?.id == queued.id else { return }
                 let error = ELMError.timeout("Команда \(queued.command) не получила ответ за \(Int(self.commandTimeout)) с.")
+                self.recordLog(
+                    category: .elm327,
+                    severity: .error,
+                    name: "commandTimeout",
+                    message: DiagnosticLogSanitizer.text(error.localizedDescription),
+                    sessionIdentifier: "generation-\(currentGeneration)",
+                    operationIdentifier: "send-\(queued.id)",
+                    commandIdentifier: "cmd-\(queued.id)",
+                    correlation: queued.correlation,
+                    rawRequest: queued.command,
+                    errorClass: .timeout
+                )
                 self.resumeCommandLocked(id: queued.id, .failure(error), startNext: false)
-                self.teardownLocked(error: error, status: error.localizedDescription)
+                self.teardownLocked(error: error, status: DiagnosticLogSanitizer.errorDescription(error))
             }
         }
         pending?.timeout = workItem
@@ -683,8 +1135,20 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             switch result {
             case .failure(let failure):
                 let error = self.mapTransportFailure(failure)
+                self.recordLog(
+                    category: .elm327,
+                    severity: .error,
+                    name: "commandTransportFailure",
+                    message: DiagnosticLogSanitizer.text("Не удалось отправить команду: \(failure.localizedDescription)."),
+                    sessionIdentifier: "generation-\(currentGeneration)",
+                    operationIdentifier: "send-\(queued.id)",
+                    commandIdentifier: "cmd-\(queued.id)",
+                    correlation: queued.correlation,
+                    rawRequest: queued.command,
+                    errorClass: Self.logErrorClass(for: error)
+                )
                 self.resumeCommandLocked(id: queued.id, .failure(error), startNext: false)
-                self.teardownLocked(error: error, status: error.localizedDescription)
+                self.teardownLocked(error: error, status: DiagnosticLogSanitizer.errorDescription(error))
             case .success:
                 guard var sentCommand = self.pending, sentCommand.id == queued.id else { return }
                 sentCommand.isSent = true
@@ -698,6 +1162,16 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
     private func cancelCommandLocked(id: UInt64) {
         cancelledCommands.insert(id)
+        recordLog(
+            category: .elm327,
+            severity: .warning,
+            name: "commandCancellationRequested",
+            message: "Запрошена отмена команды.",
+            sessionIdentifier: "generation-\(generation)",
+            operationIdentifier: "send-\(id)",
+            commandIdentifier: "cmd-\(id)",
+            errorClass: .cancellation
+        )
 
         if let command = pending, command.id == id {
             resumeCommandLocked(id: id, .failure(ELMError.cancelled), startNext: false)
@@ -729,10 +1203,18 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             case .data(let data):
                 guard let chunk = String(data: data, encoding: .ascii) else {
                     let failure = ELMError.connectionFailed("Не удалось декодировать ответ адаптера.")
+                    self.recordLog(
+                        category: .elm327,
+                        severity: .error,
+                        name: "receiveDecodeFailure",
+                        message: DiagnosticLogSanitizer.text(failure.localizedDescription),
+                        sessionIdentifier: "generation-\(currentGeneration)",
+                        errorClass: .transport
+                    )
                     self.handleTransportFailureLocked(
                         error: failure,
                         generation: currentGeneration,
-                        status: failure.localizedDescription
+                        status: DiagnosticLogSanitizer.errorDescription(failure)
                     )
                     return
                 }
@@ -741,20 +1223,36 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
                 if let finalData {
                     guard let chunk = String(data: finalData, encoding: .ascii) else {
                         let failure = ELMError.connectionFailed("Не удалось декодировать ответ адаптера.")
+                        self.recordLog(
+                            category: .elm327,
+                            severity: .error,
+                            name: "receiveDecodeFailure",
+                            message: DiagnosticLogSanitizer.text(failure.localizedDescription),
+                            sessionIdentifier: "generation-\(currentGeneration)",
+                            errorClass: .transport
+                        )
                         self.handleTransportFailureLocked(
                             error: failure,
                             generation: currentGeneration,
-                            status: failure.localizedDescription
+                            status: DiagnosticLogSanitizer.errorDescription(failure)
                         )
                         return
                     }
                     self.appendLocked(chunk, generation: currentGeneration)
                 }
                 let failure = ELMError.connectionFailed("Соединение закрыто адаптером.")
+                self.recordLog(
+                    category: .connection,
+                    severity: .error,
+                    name: "connectionClosedByAdapter",
+                    message: DiagnosticLogSanitizer.text(failure.localizedDescription),
+                    sessionIdentifier: "generation-\(currentGeneration)",
+                    errorClass: .transport
+                )
                 self.handleTransportFailureLocked(
                     error: failure,
                     generation: currentGeneration,
-                    status: failure.localizedDescription
+                    status: DiagnosticLogSanitizer.errorDescription(failure)
                 )
                 return
             case .failed(let failure):
@@ -858,7 +1356,23 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             )
         )
 
-        switch ELMFrameClassifier.classify(frame, command: command) {
+        let classification = ELMFrameClassifier.classify(frame, command: command)
+        let classificationName = Self.classificationName(classification)
+        recordLog(
+            category: .elm327,
+            severity: Self.responseSeverity(classification),
+            name: "commandResponseReceived",
+            message: "Получен кадр ответа ELM327: \(classificationName).",
+            sessionIdentifier: "generation-\(generation)",
+            operationIdentifier: "send-\(id)",
+            commandIdentifier: "cmd-\(id)",
+            correlation: pending?.correlation,
+            metadata: ["classification": classificationName, "command": command],
+            rawResponse: frame,
+            errorClass: Self.responseErrorClass(classification)
+        )
+
+        switch classification {
         case .completedResponse(let payload), .adapterInfo(let payload):
             resumeCommandLocked(id: id, .success(payload), startNext: false)
             return true
@@ -880,10 +1394,47 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         case .emptyResponse, .echo:
             resumeCommandLocked(id: id, .failure(ELMError.emptyResponse), startNext: false)
             return true
-        case .searching, .busInitOK:
+        case .searching, .busInitOK, .incompleteResponse:
             return false
-        case .incompleteResponse:
-            return false
+        }
+    }
+
+    private static func classificationName(_ classification: ELMFrameClassification) -> String {
+        switch classification {
+        case .completedResponse: return "completedResponse"
+        case .adapterInfo: return "adapterInfo"
+        case .noData: return "noData"
+        case .adapterError: return "adapterError"
+        case .negativeResponse: return "negativeResponse"
+        case .multipleResponses: return "multipleResponses"
+        case .unexpected: return "unexpected"
+        case .emptyResponse: return "emptyResponse"
+        case .echo: return "echo"
+        case .searching: return "searching"
+        case .busInitOK: return "busInitOK"
+        case .incompleteResponse: return "incompleteResponse"
+        }
+    }
+
+    private static func responseSeverity(_ classification: ELMFrameClassification) -> DiagnosticLogSeverity {
+        switch classification {
+        case .completedResponse, .adapterInfo, .searching, .busInitOK, .incompleteResponse, .echo:
+            return .debug
+        case .noData, .emptyResponse:
+            return .warning
+        case .adapterError, .negativeResponse, .multipleResponses, .unexpected:
+            return .error
+        }
+    }
+
+    private static func responseErrorClass(_ classification: ELMFrameClassification) -> DiagnosticLogErrorClass? {
+        switch classification {
+        case .adapterError, .negativeResponse, .multipleResponses, .unexpected:
+            return .protocolError
+        case .noData, .emptyResponse:
+            return .protocolError
+        default:
+            return nil
         }
     }
 
@@ -908,6 +1459,14 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
     private func recordUnsolicitedFrameLocked(_ response: String) {
         guard !response.isEmpty else { return }
+        recordLog(
+            category: .elm327,
+            severity: .debug,
+            name: "unsolicitedFrame",
+            message: "Получен неожиданный кадр вне активной команды.",
+            sessionIdentifier: "generation-\(generation)",
+            rawResponse: response
+        )
         unsolicitedFrames.append(response)
         if unsolicitedFrames.count > maxUnsolicitedFrames {
             unsolicitedFrames.removeFirst(unsolicitedFrames.count - maxUnsolicitedFrames)
@@ -920,10 +1479,22 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         status statusText: String? = nil
     ) {
         guard generation == currentGeneration else { return }
+        recordLog(
+            category: .connection,
+            severity: .error,
+            name: "transportFailureHandled",
+            message: DiagnosticLogSanitizer.text("Ошибка транспорта приведена к состоянию отключения: \(error.localizedDescription)."),
+            sessionIdentifier: "generation-\(currentGeneration)",
+            errorClass: Self.logErrorClass(for: error)
+        )
         if let command = pending {
             resumeCommandLocked(id: command.id, .failure(error), startNext: false)
         }
-        teardownLocked(error: error, status: statusText ?? error.localizedDescription)
+        teardownLocked(
+            error: error,
+            status: statusText.map(DiagnosticLogSanitizer.text)
+                ?? DiagnosticLogSanitizer.errorDescription(error)
+        )
     }
 
     private func resumeCommandLocked(
@@ -948,8 +1519,43 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         }
     }
 
-    private func teardownLocked(error: ELMError, status statusText: String) {
+    private func teardownLocked(
+        error: ELMError,
+        status statusText: String,
+        correlation: DiagnosticCorrelation? = nil
+    ) {
+        let previousGeneration = generation
         generation += 1
+        let isPlannedClose: Bool
+        switch error {
+        case .disconnected, .cancelled:
+            isPlannedClose = true
+        default:
+            isPlannedClose = false
+        }
+        recordLog(
+            category: .connection,
+            severity: isPlannedClose ? .info : .error,
+            name: "connectionClosed",
+            message: DiagnosticLogSanitizer.text("Соединение закрыто: \(statusText)"),
+            sessionIdentifier: "generation-\(generation)",
+            correlation: correlation,
+            metadata: [
+                "previousGeneration": "\(previousGeneration)",
+                "generation": "\(generation)",
+                "reason": error.logIdentifier
+            ],
+            errorClass: Self.logErrorClass(for: error)
+        )
+        recordLog(
+            category: .connection,
+            severity: .debug,
+            name: "sessionGenerationAdvanced",
+            message: "Генерация сессии увеличена при закрытии.",
+            sessionIdentifier: "generation-\(generation)",
+            correlation: correlation,
+            metadata: ["from": "\(previousGeneration)", "to": "\(generation)"]
+        )
 
         connectWorkItem?.cancel()
         connectWorkItem = nil
@@ -1000,11 +1606,24 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     }
 
     private func publish(isConnected connected: Bool, status statusText: String) {
+        let safeStatus = DiagnosticLogSanitizer.text(statusText)
+        recordLog(
+            category: .connection,
+            severity: .debug,
+            name: "connectionStateChanged",
+            message: DiagnosticLogSanitizer.text(stateDescription(isConnected: connected, status: safeStatus)),
+            correlation: activeConnectionCorrelation,
+            metadata: ["connected": connected ? "true" : "false"]
+        )
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.isConnected = connected
-            self.status = statusText
+            self.status = safeStatus
         }
+    }
+
+    private func stateDescription(isConnected connected: Bool, status statusText: String) -> String {
+        "\(connected ? "Подключено" : "Нет соединения"): \(statusText)"
     }
 }
 

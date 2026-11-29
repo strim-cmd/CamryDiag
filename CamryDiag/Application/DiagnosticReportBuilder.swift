@@ -125,14 +125,26 @@ struct DiagnosticReportBuilder: DiagnosticReportBuilding {
         return DiagnosticReportELMInitialization(
             state: report.state,
             status: initializationStatus(report.state),
-            adapterIdentification: report.adapterIdentification,
-            protocolBefore: report.protocolBefore,
-            protocolAfter: report.protocolAfter,
+            adapterIdentification: report.adapterIdentification.map(DiagnosticLogSanitizer.text),
+            protocolBefore: report.protocolBefore.map(DiagnosticLogSanitizer.text),
+            protocolAfter: report.protocolAfter.map(DiagnosticLogSanitizer.text),
             ecuCommunication: report.ecuCommunication,
-            ecuRawResponse: report.ecuRawResponse,
+            ecuRawResponse: report.ecuRawResponse.map(DiagnosticLogSanitizer.rawPayload),
             failure: report.failure,
-            commands: report.commands,
-            transcript: report.transcript,
+            commands: report.commands.map { command in
+                AdapterInitializationCommandResult(
+                    sequence: command.sequence,
+                    command: command.command,
+                    rawResponses: command.rawResponses.map(DiagnosticLogSanitizer.rawPayload),
+                    outcome: command.outcome
+                )
+            },
+            transcript: report.transcript.map { entry in
+                AdapterTranscriptEntry(
+                    command: entry.command,
+                    rawResponses: entry.rawResponses.map(DiagnosticLogSanitizer.rawPayload)
+                )
+            },
             startedAt: report.startedAt,
             finishedAt: report.finishedAt
         )
@@ -716,7 +728,7 @@ struct DiagnosticReportBuilder: DiagnosticReportBuilding {
 
     private func withRaw(_ message: String, _ rawResponse: String?) -> String {
         guard let rawResponse, !rawResponse.isEmpty else { return message }
-        return "\(message); raw: \(rawResponse)"
+        return "\(DiagnosticLogSanitizer.text(message)); raw: \(DiagnosticLogSanitizer.rawPayload(rawResponse))"
     }
 
     private func appendIssue(

@@ -9,16 +9,32 @@ struct DiagnosticConnectionState: Equatable, Sendable {
 protocol DiagnosticSession: Sendable {
     var statePublisher: AnyPublisher<DiagnosticConnectionState, Never> { get }
 
-    func connect(host: String, port: UInt16) async throws
-    func disconnect() async
-    func initialize() async throws -> ELMInitializationReport
-    func send(_ command: String) async throws -> String
-    func takeUnsolicitedFrames(after command: String) async -> [String]
+    func connect(host: String, port: UInt16, correlation: DiagnosticCorrelation?) async throws
+    func disconnect(correlation: DiagnosticCorrelation?) async
+    func initialize(correlation: DiagnosticCorrelation?) async throws -> ELMInitializationReport
+    func send(_ command: String, correlation: DiagnosticCorrelation?) async throws -> String
+    func takeUnsolicitedFrames(after command: String, correlation: DiagnosticCorrelation?) async -> [String]
 }
 
 extension DiagnosticSession {
+    func connect(host: String, port: UInt16) async throws {
+        try await connect(host: host, port: port, correlation: nil)
+    }
+
+    func disconnect() async {
+        await disconnect(correlation: nil)
+    }
+
+    func initialize() async throws -> ELMInitializationReport {
+        try await initialize(correlation: nil)
+    }
+
+    func send(_ command: String) async throws -> String {
+        try await send(command, correlation: nil)
+    }
+
     func takeUnsolicitedFrames(after command: String) async -> [String] {
-        []
+        await takeUnsolicitedFrames(after: command, correlation: nil)
     }
 }
 
@@ -35,23 +51,23 @@ final class ELMDiagnosticSession: DiagnosticSession, @unchecked Sendable {
             .eraseToAnyPublisher()
     }
 
-    func connect(host: String, port: UInt16) async throws {
-        try await client.connect(host: host, port: port)
+    func connect(host: String, port: UInt16, correlation: DiagnosticCorrelation?) async throws {
+        try await client.connect(host: host, port: port, correlation: correlation)
     }
 
-    func disconnect() async {
-        await client.disconnect()
+    func disconnect(correlation: DiagnosticCorrelation?) async {
+        await client.disconnect(correlation: correlation)
     }
 
-    func initialize() async throws -> ELMInitializationReport {
-        await client.initialize()
+    func initialize(correlation: DiagnosticCorrelation?) async throws -> ELMInitializationReport {
+        await client.initialize(correlation: correlation)
     }
 
-    func send(_ command: String) async throws -> String {
-        try await client.send(command)
+    func send(_ command: String, correlation: DiagnosticCorrelation?) async throws -> String {
+        try await client.send(command, correlation: correlation)
     }
 
-    func takeUnsolicitedFrames(after command: String) async -> [String] {
+    func takeUnsolicitedFrames(after command: String, correlation: DiagnosticCorrelation?) async -> [String] {
         client.takeUnsolicitedFrames()
     }
 }

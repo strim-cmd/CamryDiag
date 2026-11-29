@@ -48,6 +48,18 @@ enum AdapterInitializationState: Equatable, Sendable {
     case adapterError(AdapterInitializationFailure)
     case ecuCommunicationUnavailable(AdapterInitializationFailure)
     case failed(AdapterInitializationFailure)
+
+    var logIdentifier: String {
+        switch self {
+        case .notInitialized: return "notInitialized"
+        case .initializing: return "initializing"
+        case .initialized: return "initialized"
+        case .partiallyInitialized: return "partiallyInitialized"
+        case .adapterError: return "adapterError"
+        case .ecuCommunicationUnavailable: return "ecuCommunicationUnavailable"
+        case .failed: return "failed"
+        }
+    }
 }
 
 enum ECUCommunicationState: Equatable, Sendable {

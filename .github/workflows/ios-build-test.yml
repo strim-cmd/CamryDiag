@@ -24,9 +24,9 @@ env:
   DERIVED_DATA_PATH: DerivedData
   RESULT_BUNDLE: TestResults.xcresult
   CI_BUNDLE_IDENTIFIER: ${{ vars.CAMRYDIAG_BUNDLE_IDENTIFIER }}
-  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DiagnosticsViewModelTests,DomainStateTests,DiagnosticReportBuilderTests,DiagnosticReportFormatterTests,ELMInitializationTests,PIDBitmapParserTests,PIDDiscoveryTests,OBDLiveDataDecoderTests,PIDAvailabilityTests,PIDMetadataTests,DTCParserTests,DTCServiceTests,FreezeFrameParserTests,FreezeFrameServiceTests
-  EXPECTED_XCTEST_COUNT: 230
-  EXPECTED_XCTEST_SUITE_COUNTS: '{"OBDParserFixtureTests":7,"ELMProtocolTests":3,"ELM327ClientQueueTests":6,"ELMEndpointValidatorTests":3,"DiagnosticsUseCaseTests":9,"DiagnosticsViewModelTests":10,"DomainStateTests":3,"DiagnosticReportBuilderTests":31,"DiagnosticReportFormatterTests":9,"ELMInitializationTests":17,"PIDBitmapParserTests":11,"PIDDiscoveryTests":8,"OBDLiveDataDecoderTests":17,"PIDAvailabilityTests":10,"PIDMetadataTests":6,"DTCParserTests":22,"DTCServiceTests":14,"FreezeFrameParserTests":25,"FreezeFrameServiceTests":19}'
+  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DiagnosticsViewModelTests,DomainStateTests,DiagnosticReportBuilderTests,DiagnosticReportFormatterTests,ELMInitializationTests,PIDBitmapParserTests,PIDDiscoveryTests,OBDLiveDataDecoderTests,PIDAvailabilityTests,PIDMetadataTests,DTCParserTests,DTCServiceTests,FreezeFrameParserTests,FreezeFrameServiceTests,DiagnosticLogModelTests,DiagnosticLogStoreTests,DiagnosticLogExportTests,DiagnosticLoggingInstrumentationTests
+  EXPECTED_XCTEST_COUNT: 319
+  EXPECTED_XCTEST_SUITE_COUNTS: '{"OBDParserFixtureTests":7,"ELMProtocolTests":3,"ELM327ClientQueueTests":6,"ELMEndpointValidatorTests":3,"DiagnosticsUseCaseTests":11,"DiagnosticsViewModelTests":12,"DomainStateTests":4,"DiagnosticReportBuilderTests":32,"DiagnosticReportFormatterTests":9,"ELMInitializationTests":18,"PIDBitmapParserTests":11,"PIDDiscoveryTests":8,"OBDLiveDataDecoderTests":17,"PIDAvailabilityTests":10,"PIDMetadataTests":6,"DTCParserTests":22,"DTCServiceTests":14,"FreezeFrameParserTests":25,"FreezeFrameServiceTests":19,"DiagnosticLogModelTests":19,"DiagnosticLogStoreTests":41,"DiagnosticLogExportTests":9,"DiagnosticLoggingInstrumentationTests":13}'
 
 jobs:
   build-and-test:
@@ -55,7 +55,7 @@ jobs:
       - name: Verify required inputs
         run: |
           set -euo pipefail
-          for path in project.yml CamryDiag/Info.plist CamryDiagTests; do
+          for path in project.yml CamryDiag/Info.plist CamryDiagTests Scripts/check_dependency_direction.py; do
             if [ ! -e "$path" ]; then
               echo "::error::Missing required path: $path"
               exit 1
@@ -88,6 +88,11 @@ jobs:
           xcodegen generate
           test -d "$PROJECT_FILE"
           echo "Generated $PROJECT_FILE"
+
+      - name: Check dependency direction
+        run: |
+          set -euo pipefail
+          python3 Scripts/check_dependency_direction.py CamryDiag
 
       - name: List schemes and targets
         run: |

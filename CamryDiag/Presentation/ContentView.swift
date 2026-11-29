@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ContentView: View {
     @ObservedObject var viewModel: DiagnosticsViewModel
+    @ObservedObject var logViewModel: DiagnosticLogViewModel
     @State private var host = ""
     @State private var port = ""
     @State private var freezeFrameFrame = 0
@@ -400,7 +401,14 @@ struct ContentView: View {
 
     private var logCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Журнал").font(.headline)
+            HStack {
+                Text("Журнал").font(.headline)
+                Spacer()
+                NavigationLink("Подробнее") {
+                    DiagnosticLogView(viewModel: logViewModel)
+                }
+                .font(.caption)
+            }
             Text(viewModel.log).font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

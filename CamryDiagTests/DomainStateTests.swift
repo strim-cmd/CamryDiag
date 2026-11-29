@@ -16,6 +16,15 @@ final class DomainStateTests: XCTestCase {
         XCTAssertNotEqual(PIDSupportState.failed(.noData(nil)), .partiallyDiscovered(.noData(nil)))
     }
 
+    func testPIDSupportFailureDescriptionSanitizesRawResponse() {
+        let failure = PIDSupportFailure.noData("Нет ответа 127.0.0.1:35000 password: hunter2")
+        let description = failure.description
+        XCTAssertTrue(description.contains("Нет ответа ECU"))
+        XCTAssertFalse(description.contains("127.0.0.1"))
+        XCTAssertFalse(description.contains("35000"))
+        XCTAssertFalse(description.contains("hunter2"))
+    }
+
     func testDiagnosticFailureDescriptions() {
         XCTAssertEqual(
             DiagnosticFailure.notConnected.errorDescription,

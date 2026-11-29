@@ -2,6 +2,10 @@ import Foundation
 
 struct DiagnosticLog: Equatable, Sendable {
     let text: String
+
+    init(text: String) {
+        self.text = DiagnosticLogSanitizer.text(text)
+    }
 }
 
 struct AdapterInitializationResult: Equatable, Sendable {

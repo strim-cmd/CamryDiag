@@ -7,7 +7,7 @@ struct CamryDiagApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(viewModel: container.viewModel)
+            ContentView(viewModel: container.viewModel, logViewModel: container.logViewModel)
         }
     }
 }

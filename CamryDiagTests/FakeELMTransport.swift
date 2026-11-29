@@ -7,6 +7,7 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let automaticallyReady: Bool
     private var eventHandler: (@Sendable (ELMTransportEvent) -> Void)?
+    private var eventQueue: DispatchQueue?
     private var receiveCompletion: (@Sendable (ELMReceiveEvent) -> Void)?
     private var receiveQueue: DispatchQueue?
     private var pendingReceiveEvents: [ELMReceiveEvent] = []
@@ -33,6 +34,7 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
     ) {
         lock.lock()
         eventHandler = onEvent
+        eventQueue = queue
         lock.unlock()
         if automaticallyReady {
             queue.async { onEvent(.ready) }
@@ -90,6 +92,16 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         queue.async { completion(result) }
     }
 
+    func emitTransportEvent(_ event: ELMTransportEvent) {
+        lock.lock()
+        guard let handler = eventHandler, let queue = eventQueue else {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+        queue.async { handler(event) }
+    }
+
     func emitReceive(_ event: ELMReceiveEvent) {
         lock.lock()
         guard let completion = receiveCompletion, let queue = receiveQueue else {
@@ -101,6 +113,80 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         receiveQueue = nil
         lock.unlock()
         queue.async { completion(event) }
+    }
+
+    private static func command(from data: Data) -> String {
+        let payload = data.last == 0x0D ? data.dropLast() : data[...]
+        return String(decoding: payload, as: UTF8.self)
+    }
+}
+
+final class ScriptedELMTransport: ELMTransport, @unchecked Sendable {
+    typealias ScriptStep = (command: String, responses: [String])
+
+    private let lock = NSLock()
+    private var remaining: [ScriptStep]
+    private var receiveCompletion: (@Sendable (ELMReceiveEvent) -> Void)?
+    private var observedSentCommands: [String] = []
+
+    init(script: [ScriptStep]) {
+        remaining = script
+    }
+
+    func connect(
+        host: String,
+        port: UInt16,
+        queue: DispatchQueue,
+        onEvent: @escaping @Sendable (ELMTransportEvent) -> Void
+    ) {
+        queue.async { onEvent(.ready) }
+    }
+
+    func send(
+        _ data: Data,
+        queue: DispatchQueue,
+        completion: @escaping @Sendable (Result<Void, TransportFailure>) -> Void
+    ) {
+        let command = Self.command(from: data)
+        lock.lock()
+        observedSentCommands.append(command)
+        let index = remaining.firstIndex { $0.command == command }
+        let responses = index.map { remaining.remove(at: $0).responses } ?? []
+        lock.unlock()
+
+        queue.async {
+            completion(.success(()))
+            for response in responses {
+                self.emitReceive(Data("\(response)>".utf8), queue: queue)
+            }
+        }
+    }
+
+    func receive(
+        maximumLength: Int,
+        queue: DispatchQueue,
+        completion: @escaping @Sendable (ELMReceiveEvent) -> Void
+    ) {
+        lock.lock()
+        receiveCompletion = completion
+        lock.unlock()
+    }
+
+    func cancel() {}
+
+    func sentCommands() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return observedSentCommands
+    }
+
+    private func emitReceive(_ data: Data, queue: DispatchQueue) {
+        lock.lock()
+        let completion = receiveCompletion
+        receiveCompletion = nil
+        lock.unlock()
+        guard let completion else { return }
+        queue.async { completion(.data(data)) }
     }
 
     private static func command(from data: Data) -> String {

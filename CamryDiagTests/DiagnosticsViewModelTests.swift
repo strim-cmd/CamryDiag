@@ -242,6 +242,73 @@ final class DiagnosticsViewModelTests: XCTestCase {
         await task.value
     }
 
+    func testViewModelCreatesStableSessionAndDistinctOperationCorrelations() async {
+        let useCase = ControlledDiagnosticsUseCase()
+        useCase.connectResult = .success(useCase.successfulConnectResult())
+        let viewModel = DiagnosticsViewModel(useCase: useCase)
+
+        await viewModel.toggleConnection(host: "192.0.2.1", port: "35000")
+        await waitForCondition { viewModel.isConnected }
+        await viewModel.refreshLiveData()
+
+        let connectCorrelation = useCase.connectCorrelations.first ?? nil
+        let liveDataCorrelation = useCase.liveDataCorrelations.first ?? nil
+        XCTAssertNotNil(connectCorrelation)
+        XCTAssertNotNil(liveDataCorrelation)
+        XCTAssertEqual(connectCorrelation?.sessionIdentifier, liveDataCorrelation?.sessionIdentifier)
+        XCTAssertNotEqual(connectCorrelation?.operationIdentifier, liveDataCorrelation?.operationIdentifier)
+    }
+
+    func testAdapterControlledInitializationTextIsSanitizedInReportAndViewModel() async {
+        let base = ELMInitializationFixtures.successfulReport()
+        let hostile = ELMInitializationReport(
+            outcome: .initialized,
+            adapterIdentification: "ELM327 Bearer abc%20def password: hunter2 //user:pass@router.local:35000 ssid HomeWiFi 127.0.0.1",
+            protocolBefore: "ISO 15765-4 Authorization: Basic abc123\nssid: OfficeWiFi",
+            protocolAfter: "ISO 15765-4 fe80::1%en0 [2001:db8::1]:443 \"secret\": \"quoted\"",
+            ecuCommunication: base.ecuCommunication,
+            steps: base.steps,
+            rawObdResponse: base.rawObdResponse,
+            transcript: base.transcript,
+            startedAt: base.startedAt,
+            finishedAt: base.finishedAt
+        )
+        let session = FakeDiagnosticSession()
+        session.setInitializeResult(.success(hostile))
+        session.setResponse("410000000000>", for: OBDCommand.supportedPIDs.rawValue)
+        let viewModel = DiagnosticsViewModel(useCase: DiagnosticsUseCase(session: session))
+
+        await viewModel.toggleConnection(host: "adapter.invalid", port: "35000")
+
+        let report = viewModel.diagnosticReport
+        let exposed = [
+            report.session.adapterIdentification ?? "",
+            report.session.protocolBefore ?? "",
+            report.session.protocolAfter ?? "",
+            report.initialization.adapterIdentification ?? "",
+            report.initialization.protocolBefore ?? "",
+            report.initialization.protocolAfter ?? "",
+            viewModel.adapterIdentification,
+            viewModel.protocolBefore,
+            viewModel.protocolAfter
+        ].joined(separator: " ")
+
+        XCTAssertFalse(exposed.contains("abc%20def"))
+        XCTAssertFalse(exposed.contains("hunter2"))
+        XCTAssertFalse(exposed.contains("user:pass"))
+        XCTAssertFalse(exposed.contains("HomeWiFi"))
+        XCTAssertFalse(exposed.contains("OfficeWiFi"))
+        XCTAssertFalse(exposed.contains("router.local"))
+        XCTAssertFalse(exposed.contains("127.0.0.1"))
+        XCTAssertFalse(exposed.contains("35000"))
+        XCTAssertFalse(exposed.contains("abc123"))
+        XCTAssertFalse(exposed.contains("fe80::1%en0"))
+        XCTAssertFalse(exposed.contains("2001:db8::1"))
+        XCTAssertFalse(exposed.contains("quoted"))
+        XCTAssertTrue(exposed.contains("ELM327"))
+        XCTAssertTrue(exposed.contains("ISO 15765-4"))
+    }
+
     private func waitForCondition(_ condition: @MainActor () -> Bool) async {
         for _ in 0..<200 {
             if condition() { return }
@@ -278,12 +345,15 @@ private final class ControlledDiagnosticsUseCase: DiagnosticsUseCaseProtocol {
     var shouldSuspendFreezeFrame = false
     var pendingFreezeFrame: CheckedContinuation<FreezeFrameResult, Never>?
     private(set) var connectCalls = 0
+    private(set) var connectCorrelations: [DiagnosticCorrelation?] = []
+    private(set) var liveDataCorrelations: [DiagnosticCorrelation?] = []
     private(set) var discoverCalls = 0
     private(set) var readCodesCalls = 0
     private(set) var freezeFrameCalls = 0
 
-    func connect(host: String, port: UInt16) async throws -> AdapterInitializationResult {
+    func connect(host: String, port: UInt16, correlation: DiagnosticCorrelation?) async throws -> AdapterInitializationResult {
         connectCalls += 1
+        connectCorrelations.append(correlation)
         let result = connectResult
         if case .success = result {
             stateSubject.send(DiagnosticConnectionState(isConnected: true, status: "Подключено"))
@@ -296,7 +366,7 @@ private final class ControlledDiagnosticsUseCase: DiagnosticsUseCaseProtocol {
         return try result.get()
     }
 
-    func disconnect() async {
+    func disconnect(correlation: DiagnosticCorrelation?) async {
         stateSubject.send(DiagnosticConnectionState(isConnected: false, status: "Не подключено"))
     }
 
@@ -309,14 +379,15 @@ private final class ControlledDiagnosticsUseCase: DiagnosticsUseCaseProtocol {
         pendingConnect = nil
     }
 
-    func discoverSupportedPIDs() async -> PIDSupportResult {
+    func discoverSupportedPIDs(correlation: DiagnosticCorrelation?) async -> PIDSupportResult {
         discoverCalls += 1
         let report = ControlledFixtures.pidSupportReport()
         pidSupportCache.update(report)
         return PIDSupportResult(report: report, log: DiagnosticLog(text: "PID"))
     }
 
-    func refreshLiveData() async throws -> LiveDataResult {
+    func refreshLiveData(correlation: DiagnosticCorrelation?) async throws -> LiveDataResult {
+        liveDataCorrelations.append(correlation)
         if shouldSuspendLiveData {
             return try await withCheckedThrowingContinuation { continuation in
                 pendingLiveData = continuation
@@ -330,7 +401,7 @@ private final class ControlledDiagnosticsUseCase: DiagnosticsUseCaseProtocol {
         pendingLiveData = nil
     }
 
-    func readCodes() async -> DTCResult {
+    func readCodes(correlation: DiagnosticCorrelation?) async -> DTCResult {
         readCodesCalls += 1
         if shouldSuspendCodes {
             return await withCheckedContinuation { continuation in
@@ -348,7 +419,7 @@ private final class ControlledDiagnosticsUseCase: DiagnosticsUseCaseProtocol {
         pendingCodes = nil
     }
 
-    func readFreezeFrame(frame: UInt8) async -> FreezeFrameResult {
+    func readFreezeFrame(frame: UInt8, correlation: DiagnosticCorrelation?) async -> FreezeFrameResult {
         freezeFrameCalls += 1
         if shouldSuspendFreezeFrame {
             return await withCheckedContinuation { continuation in
@@ -407,6 +478,7 @@ private final class ControlledDiagnosticsUseCase: DiagnosticsUseCaseProtocol {
             log: DiagnosticLog(text: "Live Data")
         )
     }
+
 }
 
 private enum ControlledFixtures {

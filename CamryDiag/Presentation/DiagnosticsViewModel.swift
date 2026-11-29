@@ -28,7 +28,9 @@ final class DiagnosticsViewModel: ObservableObject {
 
     private let useCase: DiagnosticsUseCaseProtocol
     private let reportBuilder: DiagnosticReportBuilding
+    private let logger: DiagnosticEventLogging
     private var sessionStartedAt: Date
+    private var diagnosticSessionIdentifier = "session-\(UUID().uuidString)"
     private var connectionState: DiagnosticConnectionState
     private var initializationReport: AdapterInitializationReport?
     private var initializationInProgress = false
@@ -46,7 +48,8 @@ final class DiagnosticsViewModel: ObservableObject {
 
     init(
         useCase: DiagnosticsUseCaseProtocol,
-        reportBuilder: DiagnosticReportBuilding = DiagnosticReportBuilder()
+        reportBuilder: DiagnosticReportBuilding = DiagnosticReportBuilder(),
+        logger: DiagnosticEventLogging = NoOpDiagnosticEventLogger()
     ) {
         let startedAt = Date()
         let initialConnection = DiagnosticConnectionState(isConnected: false, status: "Не подключено")
@@ -54,6 +57,7 @@ final class DiagnosticsViewModel: ObservableObject {
         self.connectionState = initialConnection
         self.useCase = useCase
         self.reportBuilder = reportBuilder
+        self.logger = logger
         self.diagnosticReport = reportBuilder.makeReport(
             from: DiagnosticReportInputs(
                 sessionStartedAt: startedAt,
@@ -66,13 +70,23 @@ final class DiagnosticsViewModel: ObservableObject {
     }
 
     func toggleConnection(host: String, port: String) async {
-        guard !busy else { return }
+        guard !busy else {
+            recordLog(
+                category: .ui,
+                severity: .info,
+                name: "uiActionRejected",
+                message: "Действие подключения отклонено: другая операция выполняется.",
+                metadata: ["action": "toggleConnection"]
+            )
+            return
+        }
         busy = true
         defer { busy = false }
 
         if isConnected {
+            let operationCorrelation = self.operationCorrelation("disconnect")
             let generation = sessionGeneration
-            await useCase.disconnect()
+            await useCase.disconnect(correlation: operationCorrelation)
             if generation == sessionGeneration {
                 connectionState = DiagnosticConnectionState(isConnected: false, status: "Не подключено")
                 isConnected = false
@@ -83,6 +97,7 @@ final class DiagnosticsViewModel: ObservableObject {
         }
 
         let generation = beginNewSession()
+        let operationCorrelation = self.operationCorrelation("connect")
         guard let parsedPort = UInt16(port) else {
             let failure = initializationFailure(from: DiagnosticFailure.invalidEndpoint)
             initializationInProgress = false
@@ -98,7 +113,7 @@ final class DiagnosticsViewModel: ObservableObject {
         rebuildReport()
 
         do {
-            let result = try await useCase.connect(host: host, port: parsedPort)
+            let result = try await useCase.connect(host: host, port: parsedPort, correlation: operationCorrelation)
             guard generation == sessionGeneration else { return }
             initializationInProgress = false
             applyInitialization(result.report)
@@ -114,8 +129,8 @@ final class DiagnosticsViewModel: ObservableObject {
             initializationInProgress = false
             let failure = initializationFailure(from: error)
             applyInitialization(failedInitializationReport(failure))
-            initializationLog = DiagnosticLog(text: error.localizedDescription)
-            log = error.localizedDescription
+            initializationLog = DiagnosticLog(text: DiagnosticLogSanitizer.errorDescription(error))
+            log = DiagnosticLogSanitizer.errorDescription(error)
             rebuildReport()
         }
     }
@@ -125,6 +140,7 @@ final class DiagnosticsViewModel: ObservableObject {
         busy = true
         defer { busy = false }
 
+        let operationCorrelation = self.operationCorrelation("pid-discovery")
         let generation = sessionGeneration
         pidDiscoveryInProgress = true
         pidCacheValid = false
@@ -140,7 +156,7 @@ final class DiagnosticsViewModel: ObservableObject {
         )
         rebuildReport()
 
-        let result = await useCase.discoverSupportedPIDs()
+        let result = await useCase.discoverSupportedPIDs(correlation: operationCorrelation)
         guard generation == sessionGeneration else { return }
         pidDiscoveryInProgress = false
         pidCacheValid = result.report.state != .discovering
@@ -155,6 +171,7 @@ final class DiagnosticsViewModel: ObservableObject {
         busy = true
         defer { busy = false }
 
+        let operationCorrelation = self.operationCorrelation("live-data")
         let generation = sessionGeneration
         liveDataInProgress = true
         liveDataResult = nil
@@ -162,7 +179,7 @@ final class DiagnosticsViewModel: ObservableObject {
         rebuildReport()
 
         do {
-            let result = try await useCase.refreshLiveData()
+            let result = try await useCase.refreshLiveData(correlation: operationCorrelation)
             guard generation == sessionGeneration else { return }
             liveDataInProgress = false
             liveDataResult = result
@@ -172,10 +189,10 @@ final class DiagnosticsViewModel: ObservableObject {
         } catch {
             guard generation == sessionGeneration else { return }
             liveDataInProgress = false
-            let result = failedLiveDataResult(message: error.localizedDescription)
+            let result = failedLiveDataResult(message: DiagnosticLogSanitizer.errorDescription(error))
             liveDataResult = result
             applyLiveData(result.snapshot)
-            log = error.localizedDescription
+            log = DiagnosticLogSanitizer.errorDescription(error)
             rebuildReport()
         }
     }
@@ -185,6 +202,7 @@ final class DiagnosticsViewModel: ObservableObject {
         busy = true
         defer { busy = false }
 
+        let operationCorrelation = self.operationCorrelation("dtc")
         let generation = sessionGeneration
         let reading = DTCResult(
             states: Dictionary(
@@ -197,7 +215,7 @@ final class DiagnosticsViewModel: ObservableObject {
         dtcStates = reading.states
         rebuildReport()
 
-        let result = await useCase.readCodes()
+        let result = await useCase.readCodes(correlation: operationCorrelation)
         guard generation == sessionGeneration else { return }
         dtcResult = result
         dtcStates = result.states
@@ -210,6 +228,7 @@ final class DiagnosticsViewModel: ObservableObject {
         busy = true
         defer { busy = false }
 
+        let operationCorrelation = self.operationCorrelation("freeze-frame")
         let generation = sessionGeneration
         let reading = FreezeFrameResult(
             state: .reading,
@@ -220,7 +239,7 @@ final class DiagnosticsViewModel: ObservableObject {
         freezeFrameState = reading.state
         rebuildReport()
 
-        let result = await useCase.readFreezeFrame(frame: frame)
+        let result = await useCase.readFreezeFrame(frame: frame, correlation: operationCorrelation)
         guard generation == sessionGeneration else { return }
         freezeFrameResult = result
         freezeFrameState = result.state
@@ -266,16 +285,65 @@ final class DiagnosticsViewModel: ObservableObject {
         DiagnosticReportFormatter.availabilityText(reading.availability)
     }
 
+    private func recordLog(
+        category: DiagnosticLogCategory,
+        severity: DiagnosticLogSeverity,
+        name: String,
+        message: String,
+        correlation: DiagnosticCorrelation? = nil,
+        metadata: [String: String] = [:],
+        errorClass: DiagnosticLogErrorClass? = nil
+    ) {
+        logger.record(
+            DiagnosticLogEvent(
+                category: category,
+                severity: severity,
+                name: name,
+                sessionIdentifier: correlation?.sessionIdentifier ?? diagnosticSessionIdentifier,
+                operationIdentifier: correlation?.operationIdentifier,
+                commandIdentifier: correlation?.commandIdentifier,
+                message: message,
+                metadata: metadata,
+                errorClass: errorClass
+            )
+        )
+    }
+
+    private func operationCorrelation(_ operation: String) -> DiagnosticCorrelation {
+        DiagnosticCorrelation(
+            sessionIdentifier: diagnosticSessionIdentifier,
+            operationIdentifier: "\(operation)-\(UUID().uuidString)"
+        )
+    }
+
     private func beginNewSession() -> UInt64 {
+        let previous = sessionGeneration
         sessionGeneration += 1
         sessionStartedAt = Date()
+        diagnosticSessionIdentifier = "session-\(UUID().uuidString)"
+        recordLog(
+            category: .ui,
+            severity: .info,
+            name: "uiSessionStarted",
+            message: "Начата новая сессия интерфейса.",
+            metadata: ["from": "\(previous)", "to": "\(sessionGeneration)"]
+        )
         resetSessionData()
         return sessionGeneration
     }
 
     private func invalidateSession() {
+        let previous = sessionGeneration
         sessionGeneration += 1
         sessionStartedAt = Date()
+        diagnosticSessionIdentifier = "session-\(UUID().uuidString)"
+        recordLog(
+            category: .ui,
+            severity: .warning,
+            name: "uiSessionInvalidated",
+            message: "Результаты предыдущей сессии признаны устаревшими.",
+            metadata: ["from": "\(previous)", "to": "\(sessionGeneration)"]
+        )
         wasConnected = false
         resetSessionData()
     }
@@ -318,9 +386,9 @@ final class DiagnosticsViewModel: ObservableObject {
     private func applyInitialization(_ report: AdapterInitializationReport) {
         initializationReport = report
         applyInitializationState(report.state)
-        adapterIdentification = report.adapterIdentification ?? "—"
-        protocolBefore = report.protocolBefore ?? "—"
-        protocolAfter = report.protocolAfter ?? "—"
+        adapterIdentification = DiagnosticLogSanitizer.text(report.adapterIdentification ?? "—")
+        protocolBefore = DiagnosticLogSanitizer.text(report.protocolBefore ?? "—")
+        protocolAfter = DiagnosticLogSanitizer.text(report.protocolAfter ?? "—")
         initializationError = report.failure?.description ?? "—"
     }
 
@@ -412,18 +480,45 @@ final class DiagnosticsViewModel: ObservableObject {
     }
 
     private func initializationFailure(from error: Error) -> AdapterInitializationFailure {
-        if let failure = error as? AdapterInitializationFailure { return failure }
+        if let failure = error as? AdapterInitializationFailure { return sanitized(failure) }
         guard let failure = error as? DiagnosticFailure else {
-            return .unknown(error.localizedDescription)
+            return .unknown(DiagnosticLogSanitizer.errorDescription(error))
         }
         switch failure {
-        case .invalidEndpoint: return .unableToConnect(failure.localizedDescription)
-        case .notConnected: return .notConnected(failure.localizedDescription)
-        case .busy: return .adapterRejected(failure.localizedDescription)
-        case .adapter(let message): return .adapterRejected(message)
-        case .transport(let message): return .connectionFailure(message)
-        case .invalidResponse(let message): return .malformedResponse(message)
-        case .cancelled: return .cancellation
+        case .invalidEndpoint:
+            return .unableToConnect(DiagnosticLogSanitizer.errorDescription(failure))
+        case .notConnected:
+            return .notConnected(DiagnosticLogSanitizer.errorDescription(failure))
+        case .busy:
+            return .adapterRejected(DiagnosticLogSanitizer.errorDescription(failure))
+        case .adapter(let message):
+            return .adapterRejected(DiagnosticLogSanitizer.text(message))
+        case .transport(let message):
+            return .connectionFailure(DiagnosticLogSanitizer.text(message))
+        case .invalidResponse(let message):
+            return .malformedResponse(DiagnosticLogSanitizer.text(message))
+        case .cancelled:
+            return .cancellation
+        }
+    }
+
+    private func sanitized(_ failure: AdapterInitializationFailure) -> AdapterInitializationFailure {
+        switch failure {
+        case .adapterTimeout(let message): return .adapterTimeout(DiagnosticLogSanitizer.text(message))
+        case .commandTimeout(let message): return .commandTimeout(DiagnosticLogSanitizer.text(message))
+        case .connectionFailure(let message): return .connectionFailure(DiagnosticLogSanitizer.text(message))
+        case .notConnected(let message): return .notConnected(DiagnosticLogSanitizer.text(message))
+        case .adapterRejected(let message): return .adapterRejected(DiagnosticLogSanitizer.text(message))
+        case .unableToConnect(let message): return .unableToConnect(DiagnosticLogSanitizer.text(message))
+        case .canError(let message): return .canError(DiagnosticLogSanitizer.text(message))
+        case .busInitError(let message): return .busInitError(DiagnosticLogSanitizer.text(message))
+        case .noData: return .noData
+        case .malformedResponse(let message): return .malformedResponse(DiagnosticLogSanitizer.text(message))
+        case .negativeResponse(let message): return .negativeResponse(DiagnosticLogSanitizer.text(message))
+        case .emptyResponse: return .emptyResponse
+        case .multipleResponses(let message): return .multipleResponses(DiagnosticLogSanitizer.text(message))
+        case .cancellation: return .cancellation
+        case .unknown(let message): return .unknown(DiagnosticLogSanitizer.text(message))
         }
     }
 

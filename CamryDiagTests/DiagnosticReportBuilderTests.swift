@@ -999,4 +999,70 @@ final class DiagnosticReportBuilderTests: XCTestCase {
             receivedAt: generatedAt
         )
     }
+
+    func testReportSanitizesRawInitializationAndLogFields() {
+        let initialization = AdapterInitializationReport(
+            state: .initialized,
+            adapterIdentification: "ELM327 password: adapter-secret",
+            protocolBefore: "ISO 15765-4 password: protocol-secret",
+            protocolAfter: "ISO 15765-4",
+            ecuCommunication: .responded,
+            ecuRawResponse: "7F 01 00 password: ecu-secret 127.0.0.1:35000",
+            failure: nil,
+            commands: [
+                AdapterInitializationCommandResult(
+                    sequence: 1,
+                    command: "ATZ",
+                    rawResponses: ["ELM327 password: command-secret"],
+                    outcome: .succeeded
+                )
+            ],
+            transcript: [
+                AdapterTranscriptEntry(
+                    command: "ATZ",
+                    rawResponses: ["ELM327 Bearer transcript-secret"]
+                )
+            ],
+            startedAt: startedAt,
+            finishedAt: generatedAt
+        )
+        let report = builder.makeReport(
+            from: DiagnosticReportInputs(
+                sessionStartedAt: startedAt,
+                generatedAt: generatedAt,
+                connection: connection(isConnected: true),
+                initialization: initialization,
+                initializationLog: DiagnosticLog(text: "Bearer init-secret 410C1AF8"),
+                pidSupport: completedPIDSupport(),
+                cachedPIDSupport: completedPIDSupport(),
+                pidLog: DiagnosticLog(text: "password: pid-secret 4100"),
+                liveData: nil,
+                dtc: nil,
+                freezeFrame: nil
+            )
+        )
+
+        let initReport = report.initialization
+        let serialized = [
+            initReport.adapterIdentification ?? "",
+            initReport.protocolBefore ?? "",
+            initReport.protocolAfter ?? "",
+            initReport.ecuRawResponse ?? "",
+            initReport.commands.flatMap(\.rawResponses).joined(separator: " "),
+            initReport.transcript.flatMap(\.rawResponses).joined(separator: " "),
+            report.logs.map(\.text).joined(separator: " ")
+        ].joined(separator: " ")
+
+        XCTAssertFalse(serialized.contains("adapter-secret"))
+        XCTAssertFalse(serialized.contains("protocol-secret"))
+        XCTAssertFalse(serialized.contains("ecu-secret"))
+        XCTAssertFalse(serialized.contains("command-secret"))
+        XCTAssertFalse(serialized.contains("transcript-secret"))
+        XCTAssertFalse(serialized.contains("init-secret"))
+        XCTAssertFalse(serialized.contains("pid-secret"))
+        XCTAssertFalse(serialized.contains("127.0.0.1"))
+        XCTAssertFalse(serialized.contains("35000"))
+        XCTAssertTrue(serialized.contains("410C1AF8"))
+        XCTAssertTrue(serialized.contains("4100"))
+    }
 }

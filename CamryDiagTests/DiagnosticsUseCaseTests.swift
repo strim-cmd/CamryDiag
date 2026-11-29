@@ -1,6 +1,23 @@
 import XCTest
 @testable import CamryDiag
 
+private final class CapturingUseCaseLogger: DiagnosticEventLogging, @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [DiagnosticLogEvent] = []
+
+    func record(_ event: DiagnosticLogEvent) {
+        lock.lock()
+        recorded.append(event)
+        lock.unlock()
+    }
+
+    var events: [DiagnosticLogEvent] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recorded
+    }
+}
+
 final class DiagnosticsUseCaseTests: XCTestCase {
     func testConnectInitializesAdapterAndReturnsTypedReport() async throws {
         let session = FakeDiagnosticSession()
@@ -47,14 +64,18 @@ final class DiagnosticsUseCaseTests: XCTestCase {
         session.setResponse("410C1AF8>", for: OBDCommand.rpm.rawValue)
         session.setResponse("410538>", for: OBDCommand.coolant.rawValue)
         session.setResponse("410D3C>", for: OBDCommand.speed.rawValue)
+        let logger = CapturingUseCaseLogger()
 
-        let result = try await DiagnosticsUseCase(session: session).refreshLiveData()
+        let result = try await DiagnosticsUseCase(session: session, logger: logger).refreshLiveData()
 
         XCTAssertEqual(result.snapshot.rpm, 1726)
         XCTAssertEqual(result.snapshot.coolant, 16)
         XCTAssertEqual(result.snapshot.speed, 60)
         XCTAssertEqual(result.snapshot.parameters.count, 3)
         XCTAssertEqual(session.sentCommands, ["010C", "0105", "010D"])
+        let decodedCommands = logger.events.filter { $0.name == "liveParameterDecoded" }.compactMap(\.commandIdentifier)
+        XCTAssertEqual(decodedCommands, ["010C", "0105", "010D"])
+        XCTAssertFalse(logger.events.contains { $0.name == "liveParameterReadFailed" })
     }
 
     func testUnsupportedPIDIsNilInsteadOfZero() async throws {
@@ -147,6 +168,48 @@ final class DiagnosticsUseCaseTests: XCTestCase {
         XCTAssertTrue(stale.log.text.contains("сессия изменена"))
         XCTAssertEqual(cache.state, .completed)
         XCTAssertTrue(cache.supportedPIDs.contains(0x0C))
+    }
+
+    func testCorrelationIsPropagatedToSessionAndCommands() async throws {
+        let session = FakeDiagnosticSession()
+        session.setInitializeResult(.success(ELMInitializationFixtures.successfulReport()))
+        let probeResponse = "\(ELMInitializationFixtures.probeResponse)>"
+        session.setResponse(probeResponse, for: OBDCommand.supportedPIDs.rawValue)
+        for range in OBDPIDRange.allCases.dropFirst() {
+            let pid = String(range.commandString.dropFirst(2))
+            session.setResponse("41\(pid)00000000>", for: range.commandString)
+        }
+
+        let expected = DiagnosticCorrelation(
+            sessionIdentifier: "session-correlation-test",
+            operationIdentifier: "connect-correlation-test"
+        )
+        _ = try await DiagnosticsUseCase(session: session).connect(
+            host: "adapter.invalid",
+            port: 35000,
+            correlation: expected
+        )
+
+        XCTAssertEqual(session.connectCorrelations, [expected])
+        XCTAssertEqual(session.initializeCorrelations, [expected])
+        let commandCorrelations = session.commandCorrelations.compactMap { $0 }
+        XCTAssertEqual(commandCorrelations.count, session.sentCommands.count)
+        XCTAssertTrue(commandCorrelations.allSatisfy { $0.sessionIdentifier == expected.sessionIdentifier })
+        XCTAssertTrue(commandCorrelations.allSatisfy { $0.operationIdentifier == expected.operationIdentifier })
+        XCTAssertEqual(commandCorrelations.map(\.commandIdentifier), session.sentCommands)
+    }
+
+    func testInjectedLiveDataFailureIsReportedPerParameter() async throws {
+        let session = FakeDiagnosticSession()
+        session.setError(ELMError.connectionFailed("Сбой связи"), for: OBDCommand.rpm.rawValue)
+        session.setResponse("410538>", for: OBDCommand.coolant.rawValue)
+        session.setResponse("410D3C>", for: OBDCommand.speed.rawValue)
+
+        let result = try await DiagnosticsUseCase(session: session).refreshLiveData()
+
+        XCTAssertNil(result.snapshot.rpm)
+        XCTAssertEqual(result.snapshot.coolant, 16)
+        XCTAssertTrue(result.log.text.contains("ошибка чтения"))
     }
 
     private func waitForCondition(_ condition: @escaping () -> Bool) async {

@@ -52,7 +52,7 @@ enum ELMInitializationFailure: Equatable, Sendable, LocalizedError {
 enum ELMInitializationFailureMapper {
     static func failure(from error: Error) -> ELMInitializationFailure {
         guard let elmError = error as? ELMError else {
-            return .unknown(String(describing: error))
+            return .unknown(String(describing: type(of: error)))
         }
 
         switch elmError {
@@ -63,7 +63,7 @@ enum ELMInitializationFailureMapper {
         case .connectionFailed(let message):
             return .connectionFailure(message)
         case .notConnected, .disconnected, .invalidAddress, .bufferOverflow:
-            return .connectionFailure(String(describing: elmError))
+            return .connectionFailure(elmError.logIdentifier)
         case .cancelled:
             return .cancellation
         case .noData:
@@ -79,7 +79,7 @@ enum ELMInitializationFailureMapper {
         case .multipleResponses:
             return .multipleResponses("multiple ECU responses")
         case .invalidCommand, .commandInProgress, .queueFull, .connectInProgress:
-            return .adapterRejected(String(describing: elmError))
+            return .adapterRejected(elmError.logIdentifier)
         }
     }
 
@@ -140,6 +140,15 @@ enum ELMInitializationOutcome: Equatable, Sendable {
     case partiallyInitialized(ELMInitializationFailure)
     case adapterError(ELMInitializationFailure)
     case ecuCommunicationUnavailable(ELMInitializationFailure)
+
+    var logIdentifier: String {
+        switch self {
+        case .initialized: return "initialized"
+        case .partiallyInitialized: return "partiallyInitialized"
+        case .adapterError: return "adapterError"
+        case .ecuCommunicationUnavailable: return "ecuCommunicationUnavailable"
+        }
+    }
 
     var failure: ELMInitializationFailure? {
         switch self {

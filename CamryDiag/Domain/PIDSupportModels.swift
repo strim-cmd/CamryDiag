@@ -6,6 +6,16 @@ enum PIDSupportState: Equatable, Sendable {
     case completed
     case partiallyDiscovered(PIDSupportFailure)
     case failed(PIDSupportFailure)
+
+    var logIdentifier: String {
+        switch self {
+        case .notDiscovered: return "notDiscovered"
+        case .discovering: return "discovering"
+        case .completed: return "completed"
+        case .partiallyDiscovered: return "partiallyDiscovered"
+        case .failed: return "failed"
+        }
+    }
 }
 
 enum PIDSupportFailure: Equatable, Sendable, LocalizedError {
@@ -23,18 +33,20 @@ enum PIDSupportFailure: Equatable, Sendable, LocalizedError {
 
     var description: String {
         switch self {
-        case .noData(let raw): return raw.map { "Нет ответа ECU: \($0)" } ?? "Нет ответа ECU."
-        case .negativeResponse(let raw): return raw.map { "Отрицательный ответ ECU: \($0)" } ?? "Отрицательный ответ ECU."
-        case .malformedResponse(let message): return message
+        case .noData(let raw):
+            return raw.map { "Нет ответа ECU: \(DiagnosticLogSanitizer.rawPayload($0))" } ?? "Нет ответа ECU."
+        case .negativeResponse(let raw):
+            return raw.map { "Отрицательный ответ ECU: \(DiagnosticLogSanitizer.rawPayload($0))" } ?? "Отрицательный ответ ECU."
+        case .malformedResponse(let message): return DiagnosticLogSanitizer.text(message)
         case .wrongMode(let actual): return "Ожидался ответ 41, получен \(String(format: "%02X", actual))."
         case .wrongPID(let expected, let actual):
             return "Ожидался PID \(String(format: "%02X", expected)), получен \(String(format: "%02X", actual))."
         case .reservedContinuationSet: return "Last-range continuation bit is set."
-        case .adapter(let message): return "Ошибка адаптера: \(message)"
-        case .connection(let message): return "Ошибка соединения: \(message)"
-        case .timeout(let message): return message
+        case .adapter(let message): return "Ошибка адаптера: \(DiagnosticLogSanitizer.text(message))"
+        case .connection(let message): return "Ошибка соединения: \(DiagnosticLogSanitizer.text(message))"
+        case .timeout(let message): return DiagnosticLogSanitizer.text(message)
         case .cancellation: return "Операция отменена."
-        case .unknown(let message): return message
+        case .unknown(let message): return DiagnosticLogSanitizer.text(message)
         }
     }
 

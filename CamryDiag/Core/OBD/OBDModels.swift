@@ -194,6 +194,17 @@ enum OBDProbeClassification: Equatable, Sendable {
     case malformedResponse
     case emptyResponse
     case multipleResponses
+
+    var logIdentifier: String {
+        switch self {
+        case .valid: return "valid"
+        case .noData: return "noData"
+        case .negativeResponse: return "negativeResponse"
+        case .malformedResponse: return "malformedResponse"
+        case .emptyResponse: return "emptyResponse"
+        case .multipleResponses: return "multipleResponses"
+        }
+    }
 }
 
 struct OBDProbeResult: Equatable, Sendable {

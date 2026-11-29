@@ -14,6 +14,9 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
     )
     private var observedConnectCalls: [(host: String, port: UInt16)] = []
     private var observedCommands: [String] = []
+    private var observedCommandCorrelations: [DiagnosticCorrelation?] = []
+    private var observedConnectCorrelations: [DiagnosticCorrelation?] = []
+    private var observedInitializeCorrelations: [DiagnosticCorrelation?] = []
     private var observedDisconnectCount = 0
     private var suspendedSendCommand: String?
     private var pendingSend: CheckedContinuation<String, Error>?
@@ -39,6 +42,24 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return observedDisconnectCount
+    }
+
+    var commandCorrelations: [DiagnosticCorrelation?] {
+        lock.lock()
+        defer { lock.unlock() }
+        return observedCommandCorrelations
+    }
+
+    var connectCorrelations: [DiagnosticCorrelation?] {
+        lock.lock()
+        defer { lock.unlock() }
+        return observedConnectCorrelations
+    }
+
+    var initializeCorrelations: [DiagnosticCorrelation?] {
+        lock.lock()
+        defer { lock.unlock() }
+        return observedInitializeCorrelations
     }
 
     var isSendSuspended: Bool {
@@ -102,30 +123,33 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         }
     }
 
-    func connect(host: String, port: UInt16) async throws {
+    func connect(host: String, port: UInt16, correlation: DiagnosticCorrelation?) async throws {
         let result = lock.withLock {
             observedConnectCalls.append((host, port))
+            observedConnectCorrelations.append(correlation)
             return connectResult
         }
         try result.get()
     }
 
-    func disconnect() async {
+    func disconnect(correlation: DiagnosticCorrelation?) async {
         lock.withLock {
             observedDisconnectCount += 1
         }
     }
 
-    func initialize() async throws -> ELMInitializationReport {
+    func initialize(correlation: DiagnosticCorrelation?) async throws -> ELMInitializationReport {
         let result = lock.withLock {
-            initializeResult
+            observedInitializeCorrelations.append(correlation)
+            return initializeResult
         }
         return try result.get()
     }
 
-    func send(_ command: String) async throws -> String {
+    func send(_ command: String, correlation: DiagnosticCorrelation?) async throws -> String {
         let (shouldSuspend, result) = lock.withLock {
             observedCommands.append(command)
+            observedCommandCorrelations.append(correlation)
             let shouldSuspend = command == suspendedSendCommand
             if shouldSuspend { suspendedSendCommand = nil }
             let result = responses[command] ?? .failure(ELMError.emptyResponse)
@@ -145,7 +169,7 @@ final class FakeDiagnosticSession: DiagnosticSession, @unchecked Sendable {
         return try result.get()
     }
 
-    func takeUnsolicitedFrames(after command: String) async -> [String] {
+    func takeUnsolicitedFrames(after command: String, correlation: DiagnosticCorrelation?) async -> [String] {
         lock.withLock {
             let frames = availableUnsolicitedFrames
             availableUnsolicitedFrames.removeAll()
