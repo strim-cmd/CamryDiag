@@ -217,11 +217,19 @@ enum DiagnosticLogSanitizer {
     static func metadata(_ value: [String: String]) -> [String: String] {
         var result: [String: String] = [:]
         for key in value.keys.sorted().prefix(DiagnosticLogLimits.maxMetadataEntries) {
-            result[
-                sanitize(key, limit: DiagnosticLogLimits.maxMetadataKeyLength)
-            ] = sanitize(value[key] ?? "", limit: DiagnosticLogLimits.maxMetadataValueLength)
+            let sanitizedKey = sanitize(key, limit: DiagnosticLogLimits.maxMetadataKeyLength)
+            let rawValue = value[key] ?? ""
+            let sanitizedValue = isSecretMetadataKey(sanitizedKey)
+                ? bound("[redacted-secret]", limit: DiagnosticLogLimits.maxMetadataValueLength)
+                : sanitize(rawValue, limit: DiagnosticLogLimits.maxMetadataValueLength)
+            result[sanitizedKey] = sanitizedValue
         }
         return result
+    }
+
+    private static func isSecretMetadataKey(_ key: String) -> Bool {
+        let pattern = #"(?i)(password|passwd|pwd|token|secret|api[_-]?key|credentials?|auth|authorization|ssid|wifi[_-]?ssid|network|пароль|секрет|токен|ключ|сеть|вайфай)"#
+        return key.range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func sanitize(_ value: String, limit: Int) -> String {
@@ -271,7 +279,7 @@ enum DiagnosticLogSanitizer {
     private static func redactEndpoints(_ value: String) -> String {
         var result = value
         result = replace(
-            pattern: #"(?<![\d.])(?:\d{1,3})(?:\.(?:\d{1,3})){3}(?::\d{1,5})?(?![\d.])"#,
+            pattern: #"(?<![\d.])(?:\d{1,3})(?:\.(?:\d{1,3})){3}(?::\d{1,5})?(?!\d)"#,
             in: result,
             template: "[redacted-endpoint]",
             fallback: "[redacted-endpoint]"
@@ -289,13 +297,13 @@ enum DiagnosticLogSanitizer {
             fallback: "[redacted-endpoint]"
         )
         result = replace(
-            pattern: #"(?<![\p{L}\p{N}.-])(?:localhost|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}]{2,63}):\d{1,5}(?![\p{L}\p{N}.-])"#,
+            pattern: #"(?<![\p{L}\p{N}.-])(?:localhost|(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}]{2,63}):\d{1,5}(?![\p{L}\p{N}])"#,
             in: result,
             template: "[redacted-endpoint]",
             fallback: "[redacted-endpoint]"
         )
         result = replace(
-            pattern: #"(?<![\p{L}\p{N}.-])[\p{L}][\p{L}\p{N}-]{0,61}:\d{1,5}(?![\p{L}\p{N}.-])"#,
+            pattern: #"(?<![\p{L}\p{N}.-])[\p{L}][\p{L}\p{N}-]{0,61}:\d{1,5}(?![\p{L}\p{N}])"#,
             in: result,
             template: "[redacted-endpoint]",
             fallback: "[redacted-endpoint]"

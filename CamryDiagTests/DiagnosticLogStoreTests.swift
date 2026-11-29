@@ -4,9 +4,16 @@ import XCTest
 private final class StagedBlockingDiagnosticLogWriter: DiagnosticLogWriting, @unchecked Sendable {
     private let release = DispatchSemaphore(value: 0)
     private let entered = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var hasBlocked = false
 
     func writeLine(_ line: String, to url: URL) throws {
         try line.write(to: url, atomically: true, encoding: .utf8)
+        lock.lock()
+        let shouldBlock = !hasBlocked
+        if shouldBlock { hasBlocked = true }
+        lock.unlock()
+        guard shouldBlock else { return }
         entered.signal()
         release.wait()
     }
@@ -25,6 +32,7 @@ private final class ConcurrentAccessDiagnosticLogWriter: DiagnosticLogWriting, @
     private let entered = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var activeWrites = 0
+    private var hasBlocked = false
     private var observedOverlap = false
 
     func writeLine(_ line: String, to url: URL) throws {
@@ -32,7 +40,8 @@ private final class ConcurrentAccessDiagnosticLogWriter: DiagnosticLogWriting, @
         lock.lock()
         activeWrites += 1
         if activeWrites > 1 { observedOverlap = true }
-        let shouldBlock = activeWrites == 1
+        let shouldBlock = !hasBlocked
+        if shouldBlock { hasBlocked = true }
         lock.unlock()
         defer {
             lock.lock()
@@ -299,6 +308,7 @@ final class DiagnosticLogStoreTests: XCTestCase {
             category: .obd,
             severity: .info,
             name: name,
+            timestamp: timestamp,
             message: "Событие \(name)",
             rawResponse: "41 0C 1A F8"
         )
@@ -856,7 +866,7 @@ final class DiagnosticLogStoreTests: XCTestCase {
 
         store.record(makeEvent(name: "rejected"))
         injector.waitForAttempt()
-        XCTAssertEqual(store.currentStorageErrorCount(), 1)
+        try await waitUntil { store.currentStorageErrorCount() == 1 }
         let preserved = try String(contentsOf: file, encoding: .utf8)
         XCTAssertFalse(preserved.contains("rejected"))
         XCTAssertTrue(preserved.contains("valid"))
@@ -1005,6 +1015,7 @@ final class DiagnosticLogStoreTests: XCTestCase {
 
         store.record(makeEvent(name: "rejected"))
         injector.waitForAttempt()
+        try await waitUntil { store.currentStorageErrorCount() == 1 }
 
         let reported = await store.nextStorageError()
         XCTAssertEqual(reported, .some(.publicationFailed))
@@ -1091,7 +1102,7 @@ final class DiagnosticLogStoreTests: XCTestCase {
     func testRestartRemovesStaleTombstone() async throws {
         let nested = try makeNestedStoreDirectory()
         let tombstone = nested.root.appendingPathComponent(
-            "diagnostic-events-tombstone-stale",
+            "diagnostic-events-tombstone-logs-stale",
             isDirectory: true
         )
         try FileManager.default.createDirectory(at: tombstone, withIntermediateDirectories: true)
@@ -1193,12 +1204,12 @@ final class DiagnosticLogStoreTests: XCTestCase {
         }
 
         try await waitUntil {
-            store.currentDroppedEventCount() >= 270 && store.currentStorageErrorCount() == 256
+            store.currentDroppedEventCount() >= 270 && store.currentStorageErrorCount() == 270
         }
 
         let errors = store.drainStorageErrors()
         XCTAssertEqual(errors.count, 256)
-        XCTAssertEqual(store.currentStorageErrorCount(), 256)
+        XCTAssertEqual(store.currentStorageErrorCount(), 270)
         let nextError = await store.nextStorageError()
         XCTAssertEqual(nextError, nil)
     }

@@ -74,7 +74,8 @@ final class DiagnosticLogModelTests: XCTestCase {
 
     func testSanitizerRemovesNetworkEndpoints() {
         let text = DiagnosticLogSanitizer.text(
-            "Ошибка 127.0.0.1:35000 adapter.invalid:35000 router.local:35000 " +
+            "Ошибка 127.0.0.1:35000. adapter.invalid:35000. router.local:35000 " +
+            "повтор 127.0.0.1:35000: таймаут " +
             "[2001:db8::1]:35000 fe80::1%en0 fc00::1 fd00::1 ::1 localhost " +
             "410C1AF8 ELM327 v1.5"
         )
@@ -137,6 +138,7 @@ final class DiagnosticLogModelTests: XCTestCase {
 
     func testEventFieldsAreBounded() {
         let long = String(repeating: "x", count: 3000)
+        let longRaw = String(repeating: "y", count: DiagnosticLogLimits.maxRawPayloadLength + 100)
         let event = DiagnosticLogEvent(
             category: .elm327,
             severity: .info,
@@ -146,8 +148,8 @@ final class DiagnosticLogModelTests: XCTestCase {
             commandIdentifier: long,
             message: long,
             metadata: ["key": long],
-            rawRequest: long,
-            rawResponse: long
+            rawRequest: longRaw,
+            rawResponse: longRaw
         )
 
         XCTAssertEqual(event.name.count, DiagnosticLogLimits.maxIdentifierLength)

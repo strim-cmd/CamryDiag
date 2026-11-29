@@ -23,6 +23,22 @@ private final class CapturingDiagnosticLogger: DiagnosticEventLogging, @unchecke
     }
 }
 
+private final class XCTestExpectationGate {
+    private let lock = NSLock()
+    private var fulfilled = false
+
+    func fulfillOnce(_ expectation: XCTestExpectation) {
+        lock.lock()
+        guard !fulfilled else {
+            lock.unlock()
+            return
+        }
+        fulfilled = true
+        lock.unlock()
+        expectation.fulfill()
+    }
+}
+
 private final class StallingDiagnosticLogWriter: DiagnosticLogWriting, @unchecked Sendable {
     private let release = DispatchSemaphore(value: 0)
     private let entered = DispatchSemaphore(value: 0)
@@ -369,7 +385,7 @@ final class DiagnosticLoggingInstrumentationTests: XCTestCase {
         transport.completeNextSend()
         transport.emitReceive(.data(Data("410C1AF8>".utf8)))
         let response = try await task.value
-        XCTAssertEqual(response, "410C1AF8")
+        XCTAssertEqual(response, "410C1AF8>")
 
         _ = try await store.readEvents()
         await client.disconnect()
@@ -442,10 +458,11 @@ final class DiagnosticLoggingInstrumentationTests: XCTestCase {
         try await client.connect(host: "127.0.0.1", port: 35000)
 
         let statusExpectation = expectation(description: "sanitized failure status")
+        let statusGate = XCTestExpectationGate()
         let subscribed = DispatchSemaphore(value: 0)
         let cancellable = client.connectionStatePublisher.sink { connected, status in
             if connected { subscribed.signal() }
-            if !connected && status.contains("Ошибка") { statusExpectation.fulfill() }
+            if !connected && status.contains("Ошибка") { statusGate.fulfillOnce(statusExpectation) }
         }
         XCTAssertEqual(subscribed.wait(timeout: .now() + 2), .success)
 

@@ -53,6 +53,12 @@ protocol DiagnosticFileOperationFailing: Sendable {
     func shouldFailRewrite(at url: URL) -> Bool
     func shouldFailDeletion(at url: URL) -> Bool
     func shouldFailPublish(at url: URL) -> Bool
+    func shouldFailMetadataRead(at url: URL) -> Bool
+    func shouldFailRetentionDeletion(at url: URL) -> Bool
+    func shouldFailRotationMetadata(at url: URL) -> Bool
+    func shouldFailDirectoryMove(at url: URL) -> Bool
+    func shouldFailDirectoryCreation(at url: URL) -> Bool
+    func shouldFailTombstoneCleanup(at url: URL) -> Bool
     func willAcquireRecordLock()
     func willEnqueueClear()
 }
