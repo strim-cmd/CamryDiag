@@ -241,4 +241,4 @@ Remaining warnings recorded as backlog, not fixed by Stage 3.2:
 - Node.js 20 deprecation warning plus `DEP0040` and `DEP0169` during artifact upload.
 - XcodeGen version pinning: completed outside Stage 3.2; CI now pins `2.49.0` by release URL and SHA256.
 
-Decision: STAGE 3.2 — GO / COMPLETED. No physical iPhone, Wi-Fi ELM327 or Camry claim is made. Stage 4 remains a prepared proposal only.
+Decision at that time: STAGE 3.2 — GO / COMPLETED. No physical iPhone, Wi-Fi ELM327 or Camry claim is made. Later Stage 4.x and Stage 5.0 work is described in `PROJECT_CONTEXT.md`.

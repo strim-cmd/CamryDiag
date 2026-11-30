@@ -3,7 +3,7 @@
 Персональный OBD-II клиент для Toyota Camry 2013 2.0 и Wi-Fi ELM327.
 
 ## Состояние
-STAGE 3.2 — GO / COMPLETED (26.11.2026). Commit `fa0d643a7d23cba74c001349b58482c4e9caa75e`, CI run `45872011030`: https://github.com/strim-cmd/CamryDiag/actions/runs/45872011030. Build PASS, Simulator installation PASS, XCTest PASS: 25 executed, 25 passed, 0 failed; skipped count was not separately reported in the text logs. All six required suites passed. Raw final `.app/Info.plist` was not uploaded as an artifact; bundle metadata is confirmed indirectly through `ProcessInfoPlistFile`, AppIntents arguments, executable presence, successful simulator installation and test execution. Canonical evidence: `CODE_AUDIT.md`, Stage 3.2 addendum.
+STAGE 5.0 — implemented locally; not verified by GitHub Actions or real hardware. It adds structured diagnostic logging, local JSONL persistence with rotation/retention, instrumentation across ELM327/use case/ViewModel, a log viewer with filtering and JSON export. Source inventory: 319 XCTest cases across 23 suites. Historical Stage 3.2 CI evidence is below. Current details: `PROJECT_CONTEXT.md`, `CODE_AUDIT.md` and `CamryDiag/Documentation/DiagnosticLogging.md`.
 
 Stage 3.1 (historical): сохранено разделение на слои, добавлены конфигурация XcodeGen, XCTest target и тесты для OBD-парсера, ELM-фрейминга, use case, Domain-состояний и ограничения очереди команд. Сборка и тесты не запускались в этом окружении: Windows, Xcode недоступен. Приложение всё ещё не готово к установке без Mac с Xcode, подписи и проверки на реальном iPhone/ELM327.
 
@@ -53,7 +53,7 @@ Stage 3.1 (historical): сохранено разделение на слои, �
 - Реализованные PID, частоты опроса и ответы ЭБУ нужно проверить на конкретном автомобиле
   и адаптере. Это диагностический инструмент, не замена профессиональной проверке.
 
-## Validation status (Stage 3.2, GitHub Actions)
+## Historical validation status (Stage 3.2, GitHub Actions)
 | Check | Status |
 |---|---|
 | Commit `fa0d643a7d23cba74c001349b58482c4e9caa75e` | Published to `origin/opencode/setup` |
@@ -83,10 +83,10 @@ Known warnings: Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSe
 | Simulator / iPhone / ELM327 / Camry | Not tested |
 
 ## Следующий этап
-Stage 3.2 завершён. Stage 4 подготовлен как предложение в `CamryDiag_Master_Development_Roadmap.md`, но не запущен.
+Stage 5.0 реализован локально. Stage 3.2 и Stage 4.x — исторические этапы; детали в `PROJECT_CONTEXT.md` и `CamryDiag_Master_Development_Roadmap.md`.
 Проверка реального ELM327 (IP/порт, ответы ATI и ATDP) и сверка PID с автомобилем остаётся отдельным hardware-этапом.
 
-Текущие данные прошли только симуляторный CI. См. PROJECT_CONTEXT.md, CODE_AUDIT.md, AGENTS.md и master roadmap.
+Исторические CI-результаты Stage 3.2 ниже не подтверждают Stage 5.0. См. `PROJECT_CONTEXT.md`, `CODE_AUDIT.md`, `AGENTS.md` и master roadmap.
 
 ## License
 Original CamryDiag source code is released under the MIT License; see `LICENSE`. Third-party components, if any, remain under their own licenses and are not covered by this grant.
