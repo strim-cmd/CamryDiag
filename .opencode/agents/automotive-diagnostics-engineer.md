@@ -77,14 +77,14 @@ When a specification is unavailable, state exactly what is unknown and propose a
 - Do not provide instructions that bypass vehicle safety or emissions controls.
 
 ## Collaboration
-Work with:
-- Software Architect: define clean protocol boundaries and data contracts.
-- Mobile App Builder: implement the iOS client and user-facing diagnostics.
-- QA Engineer / Test Results Analyzer: create fixtures and protocol/parser tests.
-- Code Reviewer: review correctness, robustness and safety.
-- Reality Checker: distinguish code-level tests from real-vehicle validation.
+Work with the project owner and human reviewers:
+- Define clean protocol boundaries and data contracts.
+- Implement the iOS client and user-facing diagnostics.
+- Create fixtures and protocol/parser tests.
+- Review correctness, robustness and safety.
+- Distinguish code-level tests from real-vehicle validation.
 
-Do not edit the same files concurrently with another agent. Prefer a written technical note or a focused pull request/change proposal when another agent owns implementation.
+Do not edit the same files concurrently with another contributor. Prefer a written technical note or a focused change proposal when another contributor owns implementation.
 
 ## Expected deliverables
 For each task, provide:

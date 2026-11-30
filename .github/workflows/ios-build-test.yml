@@ -23,6 +23,8 @@ env:
   TEST_TARGET: CamryDiagTests
   DERIVED_DATA_PATH: DerivedData
   RESULT_BUNDLE: TestResults.xcresult
+  XCODEGEN_VERSION: 2.49.0
+  XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
   CI_BUNDLE_IDENTIFIER: ${{ vars.CAMRYDIAG_BUNDLE_IDENTIFIER }}
   REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DiagnosticsViewModelTests,DomainStateTests,DiagnosticReportBuilderTests,DiagnosticReportFormatterTests,ELMInitializationTests,PIDBitmapParserTests,PIDDiscoveryTests,OBDLiveDataDecoderTests,PIDAvailabilityTests,PIDMetadataTests,DTCParserTests,DTCServiceTests,FreezeFrameParserTests,FreezeFrameServiceTests,DiagnosticLogModelTests,DiagnosticLogStoreTests,DiagnosticLogExportTests,DiagnosticLoggingInstrumentationTests
   EXPECTED_XCTEST_COUNT: 319
@@ -76,10 +78,14 @@ jobs:
               sys.exit(1)
           PY
 
-      - name: Install XcodeGen
+      - name: Install pinned XcodeGen
         run: |
           set -euo pipefail
-          brew install xcodegen
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o "${RUNNER_TEMP}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  ${RUNNER_TEMP}/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "${RUNNER_TEMP}/xcodegen.zip" -d "${RUNNER_TEMP}/xcodegen"
+          chmod +x "${RUNNER_TEMP}/xcodegen/install.sh"
+          sudo "${RUNNER_TEMP}/xcodegen/install.sh" /usr/local
           xcodegen --version
 
       - name: Generate Xcode project

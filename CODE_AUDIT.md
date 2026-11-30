@@ -239,6 +239,6 @@ Remaining warnings recorded as backlog, not fixed by Stage 3.2:
 - Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSession.swift:66,69,74,76,80,82,87,90`, duplicated for both architectures in `xcodebuild-build.log`.
 - `Metadata extraction skipped. No AppIntents.framework dependency found.` in `xcodebuild-build.log:792,826` and `xctest.log:167,177`.
 - Node.js 20 deprecation warning plus `DEP0040` and `DEP0169` during artifact upload.
-- XcodeGen `2.47.0` installed by the workflow; version is not pinned.
+- XcodeGen version pinning: completed outside Stage 3.2; CI now pins `2.49.0` by release URL and SHA256.
 
 Decision: STAGE 3.2 — GO / COMPLETED. No physical iPhone, Wi-Fi ELM327 or Camry claim is made. Stage 4 remains a prepared proposal only.

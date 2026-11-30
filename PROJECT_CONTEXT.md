@@ -69,31 +69,15 @@ Audit particularly:
 - iOS Local Network permission.
 No physical adapter or vehicle test has been reported.
 
-## The Agency / OpenCode
-Repository cloned by user: https://github.com/msitarzewski/agency-agents
+## Agents / OpenCode
+The historical planning source referenced https://github.com/msitarzewski/agency-agents and a 147-agent inventory. That inventory is historical and does not describe the public project.
 
-User reports 147 agents installed in project from these categories:
-- engineering: 66
-- product: 6
-- project-management: 7
-- testing: 9
-- specialized: 59
-Total: 147.
+The public Git tree contains one installed project-specific agent:
+- `.opencode/agents/automotive-diagnostics-engineer.md`
 
-Actual filenames, agent IDs, descriptions and modes have NOT yet been inventoried. Inspect .opencode/agents/ and each agent's Markdown frontmatter before invoking. Never invent agent IDs.
+Eight previously vendored Agency agents are excluded from the public Git tree and are preserved only in an external local backup. Do not recreate or re-add them.
 
-Previously suggested roles to map against actual installed agents:
-- Software Architect
-- Mobile App Builder / iOS Developer
-- Code Reviewer
-- Product Manager
-- Project Shepherd
-- Reality Checker
-- Test Results Analyzer
-- Agents Orchestrator
-- Codebase Archaeologist
-
-These were suggestions, not confirmation that exact files exist. Consider creating a custom automotive-diagnostics-engineer only after checking for overlap. It should know OBD-II / ELM327 / SAE J1979 and Toyota-specific research, and must distinguish verified facts from hypotheses. It must not fabricate Toyota PIDs or claim generic OBD-II can access ABS/SRS/TCM.
+`automotive-diagnostics-engineer.md` is project-specific: it covers OBD-II / ELM327 / SAE J1979 and Toyota-specific research boundaries, distinguishes verified facts from hypotheses, and must not fabricate Toyota PIDs or claim generic OBD-II can access ABS/SRS/TCM.
 
 ## Development workflow
 1. Product requirements and MVP boundary.
@@ -127,7 +111,7 @@ Stage 4.1 was completed first with commits `30bdea3`, `128f03d`, `0437457`, `e2e
 
 Implemented layers are `Core/Transport`, `Core/ELM327`, `Core/OBD`, `Domain`, `Application` and `Presentation`; no `Persistence` layer exists yet. Current read-only OBD-II support covers Mode 01 PIDs `010C`, `0105`, `010D`, generic supported-PID bitmap discovery (`0100`–`01E0`) and Mode 03 stored DTCs. Discovered PID support is held in a typed in-memory cache; live-data refresh skips only PIDs confirmed unsupported by a processed bitmap. No physical iPhone, Wi-Fi ELM327 or Camry validation has been reported.
 
-Technical backlog recorded, not fixed here: Swift 6 concurrency warnings in fake transport/test code; AppIntents metadata warnings; Node.js 20 deprecation; XcodeGen version pinning; uploading final `.app/Info.plist` as a CI artifact; real ELM327/vehicle validation.
+Technical backlog recorded, not fixed here: Swift 6 concurrency warnings in fake transport/test code; AppIntents metadata warnings; Node.js 20 deprecation; uploading final `.app/Info.plist` as a CI artifact; real ELM327/vehicle validation. XcodeGen is pinned to `2.49.0` in CI.
 
 Workspace path is confirmed as `C:\Users\<local-user>\Desktop\CamryDiag\CamryDiag`. macOS CI is available through GitHub Actions; availability of a user-controlled Mac for signing/installing on iPhone remains unconfirmed.
 
@@ -142,8 +126,8 @@ Mode 02 format was validated against SAE J1979 2002/2005/2017 references and the
 
 Stage 4.6 is closed and verified by CI run `46173735894` (https://github.com/strim-cmd/CamryDiag/actions/runs/46173735894): build and XCTest passed with `230` executed cases, `230` passed, `0` failures, `0` skipped, all `19` suites and `.xcresult` verification. Final Stage 4.6 HEAD is `7c951985469681cb6829f050b6eaf1e2bdc8e7e4`, matching `origin/opencode/setup`. The final independent audit verdict was `CONDITIONAL`; remediation added session generations and stale-result rejection, in-progress/not-attempted states, per-category DTC and Freeze Frame evidence, ECU raw-response preservation, Presentation formatting, exact connect-failure classification, canonical initialization-issue deduplication, live-data unit suppression and result-bundle CI verification.
 
-Stage 5.0 is implemented in the workspace and uncommitted. It adds versioned structured events, a protocol-based logger, JSONL local persistence with rotation/retention/repair, instrumentation across ELM327/use case/ViewModel, a Presentation log viewer with filtering, detail, refresh, clear confirmation and JSON Share Sheet export, plus four XCTest suites. The workflow inventory was updated from `230` tests across `19` suites to `282` tests across `23` suites, then to `302` tests across `23` suites after the consistency/privacy remediation, and to `319` tests across `23` suites after the final consistency fix and Critical/High remediation. That remediation replaced in-flight write cancellation with staged writes and atomic full-snapshot publication, added overflow-safe sequence exhaustion with explicit clear failure, deferred commits during clear and replayed them in sequence order, preserved recoverable content through repair, and sanitized error detail, ELM status, report fields, UI-facing log text, export bytes and additional secret/endpoint patterns before logs, reports and UI. The final consistency fix linearized clear/read by enqueueing on the coordination queue before releasing the store lock (with no dead fence), reported non-blocking storage failures through a typed `DiagnosticLogStorageError` queue, made the sequence-boundary test deterministic, sanitized adapter-controlled identification/protocol text before UI/report state, and closed Basic-auth, scheme-less userinfo, single-label host:port, quoted and multiline sanitizer gaps. A subsequent audit remediation removed inline `await` from XCTest autoclosures, removed the multiline sanitizer continuation that could consume adjacent OBD payloads, made regex construction failures fail closed, moved the clear test hook outside the store lock, and preflights injected deletion failures before any log file is removed. The Critical/High remediation then fixed the remaining multiline async XCTest assertion and moved the adapter-controlled sanitizer test into its XCTestCase, replaced per-file deletion with an atomic working-directory rename to a same-filesystem tombstone plus typed cleanup failure reporting and startup recovery, made retention metadata/deletion failures fail closed with typed storage errors, added bounded storage-error and rotation-metadata regression tests, and added `Scripts/check_dependency_direction.py` with a CI gate and synthetic forbidden-import self-test. A follow-up review fix gated staged writes while a clear is pending, requeued still-current events whose staging write fails during the switch, restored staging files in the rollback-failure path, scoped tombstones to the working-directory identity, made cleanup counts retryable, and added retention-time and other-store tombstone regression tests.
- No commit or push is authorized for Stage 5.0, and no native `xcodebuild` is available locally; CI must verify a future authorized commit before Stage 5.0 acceptance. Architecture, storage, retention, linearization point, atomic-publication tradeoff and sanitizer limitations are documented in `CamryDiag/Documentation/DiagnosticLogging.md`.
+Stage 5.0 is implemented and committed in the rewritten local history. It adds versioned structured events, a protocol-based logger, JSONL local persistence with rotation/retention/repair, instrumentation across ELM327/use case/ViewModel, a Presentation log viewer with filtering, detail, refresh, clear confirmation and JSON Share Sheet export, plus four XCTest suites. The workflow inventory was updated from `230` tests across `19` suites to `282` tests across `23` suites, then to `302` tests across `23` suites after the consistency/privacy remediation, and to `319` tests across `23` suites after the final consistency fix and Critical/High remediation. That remediation replaced in-flight write cancellation with staged writes and atomic full-snapshot publication, added overflow-safe sequence exhaustion with explicit clear failure, deferred commits during clear and replayed them in sequence order, preserved recoverable content through repair, and sanitized error detail, ELM status, report fields, UI-facing log text, export bytes and additional secret/endpoint patterns before logs, reports and UI. The final consistency fix linearized clear/read by enqueueing on the coordination queue before releasing the store lock (with no dead fence), reported non-blocking storage failures through a typed `DiagnosticLogStorageError` queue, made the sequence-boundary test deterministic, sanitized adapter-controlled identification/protocol text before UI/report state, and closed Basic-auth, scheme-less userinfo, single-label host:port, quoted and multiline sanitizer gaps. A subsequent audit remediation removed inline `await` from XCTest autoclosures, removed the multiline sanitizer continuation that could consume adjacent OBD payloads, made regex construction failures fail closed, moved the clear test hook outside the store lock, and preflights injected deletion failures before any log file is removed. The Critical/High remediation then fixed the remaining multiline async XCTest assertion and moved the adapter-controlled sanitizer test into its XCTestCase, replaced per-file deletion with an atomic working-directory rename to a same-filesystem tombstone plus typed cleanup failure reporting and startup recovery, made retention metadata/deletion failures fail closed with typed storage errors, added bounded storage-error and rotation-metadata regression tests, and added `Scripts/check_dependency_direction.py` with a CI gate and synthetic forbidden-import self-test. A follow-up review fix gated staged writes while a clear is pending, requeued still-current events whose staging write fails during the switch, restored staging files in the rollback-failure path, scoped tombstones to the working-directory identity, made cleanup counts retryable, and added retention-time and other-store tombstone regression tests.
+ Stage 5.0 is committed locally only in the rewritten history; no push is authorized, and no native `xcodebuild` is available locally; CI must verify a future authorized push before Stage 5.0 acceptance. Architecture, storage, retention, linearization point, atomic-publication tradeoff and sanitizer limitations are documented in `CamryDiag/Documentation/DiagnosticLogging.md`.
 
 ### Accepted technical debt — A3 Domain-to-Core OBD type dependency
 Moving the shared OBD types into `Domain` is not a small, safe Stage 4.6 change and is accepted as technical debt, not reported as fixed. The definitions remain in `CamryDiag/Core/OBD/OBDPIDRange.swift:3`, `CamryDiag/Core/OBD/OBDParameterMetadata.swift:3`, `CamryDiag/Core/OBD/OBDParameterMetadata.swift:42` and `CamryDiag/Core/OBD/OBDLiveDataDecoder.swift:37`; `OBDDecodedValue` is declared in the same file as decoder logic, so extraction would split Core behavior and affect all layers. Exact remaining Domain references are `CamryDiag/Domain/PIDSupportModels.swift:84` (`OBDPIDRange`), `CamryDiag/Domain/PIDParameterModels.swift:23` (`OBDDecodedValue`), `:39` (`OBDParameterID`), `:40` (`OBDPIDMetadata`), `CamryDiag/Domain/FreezeFrameModels.swift:27` (`OBDDecodedValue`), `:40` (`OBDParameterID`), `:42` (`OBDPIDMetadata`), `:81` (`[OBDParameterID: FreezeFrameParameter]`) and `CamryDiag/Domain/DiagnosticModels.swift:51,57` (`[OBDParameterID: PIDParameterReading]`). Architectural impact is structural rather than a current module cycle: all seven Domain files import only `Foundation`, and `project.yml:40-44` compiles the layers into one app target. Deferred to avoid a broad file move or architecture rewrite during Stage 4.6. Resolve in a dedicated stage with explicit module boundaries, or with a narrow Domain-owned mirror type only after tests pin the current public shapes and CI remains green. H6 is partially mitigated by `Scripts/check_dependency_direction.py`, which gates forbidden layer imports in the single-target layout and self-tests a synthetic `Domain -> Presentation` import; it does not detect type-level coupling because all layers compile into one app target.
@@ -151,9 +135,9 @@ Moving the shared OBD types into `Domain` is not a small, safe Stage 4.6 change 
 ## Immediate next actions (historical, from initial handoff)
 1. Inspect current workspace and report actual path.
 2. Check root files, source tree, .opencode/agents/.
-3. Inventory all 147 agents: filename, frontmatter description, mode, permissions/model if present.
+3. Inventory installed agents: filename, frontmatter description, mode, permissions/model if present; public tree contains one project-specific agent.
 4. Map suitable actual installed agents to the proposed roles.
-5. Create custom automotive specialist only if no existing agent fits.
+5. Preserve the existing project-specific automotive specialist; do not recreate excluded Agency agents.
 6. Create/update root AGENTS.md and keep this PROJECT_CONTEXT.md as detailed handoff.
 7. Audit any starter Swift code before reuse.
 8. Produce architecture and implementation plan before broad code changes.
@@ -164,8 +148,16 @@ Moving the shared OBD types into `Domain` is not a small, safe Stage 4.6 change 
 - ELM327 manufacturer/model/firmware, IP and TCP port.
 - User-controlled Mac/Xcode availability for signing and iPhone installation.
 - Whether starter archive/source is present locally.
-- Exact OpenCode version and actual agent IDs.
+- Exact OpenCode version.
 - Whether adapter is genuine or clone and which AT commands it supports.
 
 ## First instruction to a fresh OpenCode session
 Read this file completely. Inspect the workspace and agent directory. Report (a) what exists, (b) what is missing, (c) confirmed facts vs assumptions, and (d) the smallest safe next step. Do not modify files until the inspection report is presented.
+
+## Open-source preparation decisions
+- Original CamryDiag source code is licensed under MIT in `LICENSE`; no broader third-party license claim is made.
+- Personal data was removed from rewritten local Git history; publishing refs use neutral `strim-cmd` GitHub noreply identity and neutral local path placeholders.
+- Eight previously vendored Agency agents are excluded from the public Git tree and preserved only in an external local backup; do not recreate them.
+- `.opencode/agents/automotive-diagnostics-engineer.md` is retained as a project-specific agent after provenance, PII and third-party-content review.
+- CI pins Xcode `16.4` and XcodeGen `2.49.0` by release URL and SHA256; no Homebrew version pinning is used because `brew pin` does not pin an install version.
+- No push, GitHub visibility change or default-branch change is authorized for this preparation stage.

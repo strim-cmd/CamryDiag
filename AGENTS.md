@@ -28,7 +28,7 @@ Build CamryDiag: a personal native iPhone OBD-II diagnostic app for a 2013 Toyot
 - Handle iOS Local Network privacy permission and validate on a real iPhone.
 
 ## Agents
-The user reports 147 The Agency agents installed in .opencode/agents/ from engineering, product, project-management, testing and specialized teams. Inventory actual files/frontmatter and use only exact installed IDs. Proposed role names are not proof of installed agent IDs. Create a custom automotive specialist only after checking existing coverage.
+The public project tree contains one project-specific agent: `.opencode/agents/automotive-diagnostics-engineer.md`. Use only installed files and exact IDs. The eight previously vendored Agency agents are excluded from the public tree and preserved only in an external local backup; do not recreate them.
 
 ## Workflow
 1. Inspect and report workspace state.

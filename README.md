@@ -10,7 +10,7 @@ Stage 3.1 (historical): сохранено разделение на слои, �
 ## Сборка и тесты
 Источник Xcode-проекта — `project.yml`; готовый `.xcodeproj` не хранится в репозитории.
 
-1. На Mac установите Xcode 14.3+ и XcodeGen.
+1. На Mac установите Xcode 16.4 и XcodeGen 2.49.0.
 2. В корне репозитория выполните `xcodegen generate`.
 3. Передайте локальные значения через build settings; в репозитории они не хранятся:
    - `CAMRYDIAG_BUNDLE_IDENTIFIER` — ваш Bundle Identifier;
@@ -67,7 +67,7 @@ Stage 3.1 (historical): сохранено разделение на слои, �
 
 Suite results: `OBDParserFixtureTests` 6/6, `ELMProtocolTests` 3/3, `ELM327ClientQueueTests` 5/5, `ELMEndpointValidatorTests` 3/3, `DiagnosticsUseCaseTests` 6/6, `DomainStateTests` 2/2.
 
-Known warnings: Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSession.swift`; AppIntents metadata warnings; Node.js 20 deprecation/`DEP0040`/`DEP0169`; XcodeGen `2.47.0` unpinned. These are backlog items, not Stage 3.2 failures.
+Known warnings: Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSession.swift`; AppIntents metadata warnings; Node.js 20 deprecation/`DEP0040`/`DEP0169`. XcodeGen is pinned to `2.49.0` in CI and documented for local builds. These are backlog items, not Stage 3.2 failures.
 
 ## Validation status (Stage 3.1, historical)
 | Check | Status |
@@ -87,3 +87,6 @@ Stage 3.2 завершён. Stage 4 подготовлен как предлож
 Проверка реального ELM327 (IP/порт, ответы ATI и ATDP) и сверка PID с автомобилем остаётся отдельным hardware-этапом.
 
 Текущие данные прошли только симуляторный CI. См. PROJECT_CONTEXT.md, CODE_AUDIT.md, AGENTS.md и master roadmap.
+
+## License
+Original CamryDiag source code is released under the MIT License; see `LICENSE`. Third-party components, if any, remain under their own licenses and are not covered by this grant.
