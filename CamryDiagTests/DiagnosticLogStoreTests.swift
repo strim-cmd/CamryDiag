@@ -305,10 +305,10 @@ final class DiagnosticLogStoreTests: XCTestCase {
 
     private func makeEvent(name: String, timestamp: Date = Date()) -> DiagnosticLogEvent {
         DiagnosticLogEvent(
+            timestamp: timestamp,
             category: .obd,
             severity: .info,
             name: name,
-            timestamp: timestamp,
             message: "Событие \(name)",
             rawResponse: "41 0C 1A F8"
         )
@@ -772,8 +772,8 @@ final class DiagnosticLogStoreTests: XCTestCase {
         let countedEvents = try await waitForEvents(1, store: store)
         XCTAssertEqual(countedEvents.count, 1)
 
-        async let first = store.clear()
-        async let second = store.clear()
+        async let first: Void = store.clear()
+        async let second: Void = store.clear()
         try await first
         try await second
 
