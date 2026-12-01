@@ -218,7 +218,7 @@ enum OBDParserFixtures {
         FrameCase(name: "adapter OK", frame: "OK>", command: "ATE0", expected: .adapterInfo("OK>")),
         FrameCase(name: "adapter protocol info", frame: "ISO 15765-4 CAN>", command: "ATDP", expected: .adapterInfo("ISO 15765-4 CAN>")),
         FrameCase(name: "unexpected AT text", frame: "WAT>", command: "ATI", expected: .unexpected("WAT>")),
-        FrameCase(name: "negative response", frame: "7F0111>", command: "010C", expected: .negativeResponse),
+        FrameCase(name: "negative response", frame: "7F0111>", command: "010C", expected: .negativeResponse("7F0111>")),
         FrameCase(name: "multiple hex lines", frame: "410C1AF8\r410D3C>", command: "010C", expected: .multipleResponses)
     ]
 

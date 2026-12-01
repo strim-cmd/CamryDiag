@@ -10,7 +10,7 @@ enum ELMFrameClassification: Equatable, Sendable {
     case busInitOK
     case noData
     case adapterError(String)
-    case negativeResponse
+    case negativeResponse(String)
     case multipleResponses
     case unexpected(String)
 }
@@ -134,7 +134,7 @@ enum ELMFrameClassifier {
         if kept.allSatisfy(isHexToken) {
             if kept.count > 1 { return .multipleResponses }
             if compactHex(kept[0]).uppercased().hasPrefix("7F") {
-                return .negativeResponse
+                return .negativeResponse(canonical(kept))
             }
             return .completedResponse(canonical(kept))
         }

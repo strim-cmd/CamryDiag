@@ -81,7 +81,7 @@ final class ELMInitializationTests: XCTestCase {
         guard case .ecuCommunicationUnavailable(let failure) = report.outcome else {
             return XCTFail("Expected ECU communication unavailable, got \(report.outcome)")
         }
-        XCTAssertEqual(failure, .negativeResponse("7F"))
+        XCTAssertEqual(failure, .negativeResponse("7F0111>"))
         XCTAssertEqual(report.rawObdResponse, "7F0111>")
     }
 

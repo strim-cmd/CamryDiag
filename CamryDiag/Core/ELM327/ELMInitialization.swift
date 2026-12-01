@@ -70,8 +70,8 @@ enum ELMInitializationFailureMapper {
             return .noData
         case .adapterError(let message):
             return failure(from: message)
-        case .negativeResponse:
-            return .negativeResponse("7F")
+        case .negativeResponse(let rawResponse):
+            return .negativeResponse(rawResponse)
         case .unexpectedResponse(let message):
             return .malformedResponse(message)
         case .emptyResponse:

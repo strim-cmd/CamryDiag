@@ -1127,7 +1127,7 @@ final class DiagnosticsUseCase: DiagnosticsUseCaseProtocol, @unchecked Sendable 
         if let failure = error as? ELMError {
             switch failure {
             case .noData: return .noData(rawResponse)
-            case .negativeResponse: return .negativeResponse(rawResponse)
+            case .negativeResponse(let response): return .negativeResponse(rawResponse ?? response)
             case .timeout(let message): return .timeout(DiagnosticLogSanitizer.text(message))
             case .cancelled: return .cancellation
             case .connectionFailed(let message): return .connection(DiagnosticLogSanitizer.text(message))

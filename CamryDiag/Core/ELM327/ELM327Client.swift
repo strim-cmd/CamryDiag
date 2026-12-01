@@ -16,7 +16,7 @@ enum ELMError: LocalizedError, Sendable {
     case emptyResponse
     case noData(String? = nil)
     case adapterError(String)
-    case negativeResponse
+    case negativeResponse(String)
     case unexpectedResponse(String)
     case multipleResponses
 
@@ -59,7 +59,7 @@ enum ELMError: LocalizedError, Sendable {
         case .noData(let message?): return message
         case .noData: return "Адаптер не получил ответа от ECU."
         case .adapterError(let message): return "Ошибка адаптера: \(message)"
-        case .negativeResponse: return "ECU вернул отрицательный ответ."
+        case .negativeResponse(let rawResponse): return "ECU вернул отрицательный ответ: \(rawResponse)"
         case .unexpectedResponse(let message): return "Адаптер вернул неожиданный ответ: \(message)"
         case .multipleResponses: return "Получено несколько ответов ECU: разбор неоднозначен."
         }
@@ -626,8 +626,8 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
             return nil
         case .noData:
             return .noData
-        case .negativeResponse:
-            return .negativeResponse("7F")
+        case .negativeResponse(let rawResponse):
+            return .negativeResponse(rawResponse ?? "7F")
         case .malformed:
             return .malformedResponse("Некорректный ответ 0100")
         case .failed(let failure, _):
@@ -1382,8 +1382,8 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
         case .adapterError(let message):
             resumeCommandLocked(id: id, .failure(ELMError.adapterError(message)), startNext: false)
             return true
-        case .negativeResponse:
-            resumeCommandLocked(id: id, .failure(ELMError.negativeResponse), startNext: false)
+        case .negativeResponse(let rawResponse):
+            resumeCommandLocked(id: id, .failure(ELMError.negativeResponse(rawResponse)), startNext: false)
             return true
         case .multipleResponses:
             resumeCommandLocked(id: id, .failure(ELMError.multipleResponses), startNext: false)

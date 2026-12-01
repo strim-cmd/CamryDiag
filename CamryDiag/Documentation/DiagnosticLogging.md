@@ -2,7 +2,7 @@
 
 ## Status
 
-Stage 5.0 adds persistent, structured, local-only diagnostic logging. The feature and the storage-consistency/privacy remediation are implemented in the workspace. The workflow inventory is 319 XCTest cases across 23 suites, but Stage 5.0 CI has not been executed because the current authorization excludes commit and push.
+Stage 5.0 adds persistent, structured, local-only diagnostic logging. The feature and its storage-consistency/privacy remediation passed GitHub Actions run `46607281923` on commit `bcfec90c8734adcb0fa5cfc5ddf33c0c64e417dc`: simulator build passed and 319 XCTest cases across 23 suites passed. No physical iPhone, ELM327 adapter or vehicle has been tested. Stage 5.2 local remediation is not included in that CI result.
 
 ## Architecture
 
@@ -62,9 +62,9 @@ The log screen exports the filtered event list as a JSON document with app versi
 - Rotation and record-limit pruning are best-effort by whole files, not byte-exact.
 - Atomic publication rewrites the whole bounded snapshot rather than appending only the new line. This is deliberate for consistency but increases write amplification as the log approaches its file/record limits.
 - Staged writes prevent stale bytes after clear and protect readers from slow writers, but a process termination between staging and commit leaves that event uncommitted; stale staging files are removed on the next store initialization. A failed publication preserves the previous snapshot and drops only the staged event being published. A tombstone whose physical cleanup fails is kept outside the working directory, reported through the typed error queue, and retried on the next initialization.
-- Sanitizer regex coverage is heuristic and has not been validated by native XCTest execution in this workspace; new Unicode-property and lookbehind patterns must be exercised by CI.
+- Sanitizer regex coverage is heuristic. The XCTest coverage passed in GitHub Actions; this Windows workspace cannot run native XCTest, and new Unicode-property or lookbehind patterns must be exercised by CI.
 - The UIKit Share Sheet is exercised through export data tests only; no UI automation or real-device share test has been run.
 - No real ELM327 adapter or OBD-II vehicle has been used for validation.
-- Native `xcodebuild` is unavailable in this Windows workspace, so Stage 5.0 compilation and CI results must come from GitHub Actions after an authorized commit/push.
+- Native `xcodebuild` is unavailable in this Windows workspace; the verified Stage 5.0 build and test results are from GitHub Actions. Subsequent local changes still need their own CI run.
 - Existing A3 Domain-to-Core coupling remains unchanged. `Scripts/check_dependency_direction.py` enforces import-direction limits for the single-target layout and includes a synthetic forbidden-import self-test; it does not resolve type-level coupling through shared compilation.
-- The deferred production race in `DiagnosticsViewModel.toggleConnection()` remains unchanged.
+- The deferred `DiagnosticsViewModel` connection-state ordering race has a local Stage 5.2 remediation; it is uncommitted and awaits CI validation.

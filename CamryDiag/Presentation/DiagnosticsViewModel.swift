@@ -440,7 +440,8 @@ final class DiagnosticsViewModel: ObservableObject {
         stateCancellable = useCase.statePublisher
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
-                Task { @MainActor [weak self] in
+                // Applying inline on the serial main queue preserves connection event order.
+                MainActor.assumeIsolated {
                     guard let self else { return }
                     let connectionLost = self.wasConnected && !state.isConnected
                     self.wasConnected = state.isConnected

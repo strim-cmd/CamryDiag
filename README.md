@@ -3,7 +3,7 @@
 Персональный OBD-II клиент для Toyota Camry 2013 2.0 и Wi-Fi ELM327.
 
 ## Состояние
-STAGE 5.0 — implemented locally; not verified by GitHub Actions or real hardware. It adds structured diagnostic logging, local JSONL persistence with rotation/retention, instrumentation across ELM327/use case/ViewModel, a log viewer with filtering and JSON export. Source inventory: 319 XCTest cases across 23 suites. Historical Stage 3.2 CI evidence is below. Current details: `PROJECT_CONTEXT.md`, `CODE_AUDIT.md` and `CamryDiag/Documentation/DiagnosticLogging.md`.
+STAGE 5.0 — verified by GitHub Actions run 41 on commit `bcfec90c8734adcb0fa5cfc5ddf33c0c64e417dc`: iOS Simulator build passed and 319 XCTest cases across 23 suites passed. Real iPhone, Wi-Fi ELM327 and Camry validation has not been performed. Stage 5.1 read-only readiness audit is complete; current Stage 5.2 remediation is local and awaits CI. Details: `PROJECT_CONTEXT.md`, `CODE_AUDIT.md` and `CamryDiag/Documentation/DiagnosticLogging.md`.
 
 Stage 3.1 (historical): сохранено разделение на слои, добавлены конфигурация XcodeGen, XCTest target и тесты для OBD-парсера, ELM-фрейминга, use case, Domain-состояний и ограничения очереди команд. Сборка и тесты не запускались в этом окружении: Windows, Xcode недоступен. Приложение всё ещё не готово к установке без Mac с Xcode, подписи и проверки на реальном iPhone/ELM327.
 
@@ -83,10 +83,7 @@ Known warnings: Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSe
 | Simulator / iPhone / ELM327 / Camry | Not tested |
 
 ## Следующий этап
-Stage 5.0 реализован локально. Stage 3.2 и Stage 4.x — исторические этапы; детали в `PROJECT_CONTEXT.md` и `CamryDiag_Master_Development_Roadmap.md`.
-Проверка реального ELM327 (IP/порт, ответы ATI и ATDP) и сверка PID с автомобилем остаётся отдельным hardware-этапом.
-
-Исторические CI-результаты Stage 3.2 ниже не подтверждают Stage 5.0. См. `PROJECT_CONTEXT.md`, `CODE_AUDIT.md`, `AGENTS.md` и master roadmap.
+Stage 5.0 прошёл CI на указанном выше коммите. Следующий этап — завершить и проверить Stage 5.2: обработку порядка событий соединения и сохранение отрицательных ответов ECU. После этого остаётся первое подключение на стоящем автомобиле: подтвердить IP/порт и ответы ATI/ATDP, затем сверить поддерживаемые PID. Подробный статус: `PROJECT_CONTEXT.md`.
 
 ## License
 Original CamryDiag source code is released under the MIT License; see `LICENSE`. Third-party components, if any, remain under their own licenses and are not covered by this grant.
