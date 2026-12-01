@@ -81,12 +81,33 @@ jobs:
       - name: Install pinned XcodeGen
         run: |
           set -euo pipefail
-          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o "${RUNNER_TEMP}/xcodegen.zip"
-          echo "${XCODEGEN_SHA256}  ${RUNNER_TEMP}/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q "${RUNNER_TEMP}/xcodegen.zip" -d "${RUNNER_TEMP}/xcodegen"
-          chmod +x "${RUNNER_TEMP}/xcodegen/install.sh"
-          sudo "${RUNNER_TEMP}/xcodegen/install.sh" /usr/local
+          archive="${RUNNER_TEMP}/xcodegen.zip"
+          extract_dir="${RUNNER_TEMP}/xcodegen"
+          install_prefix="/usr/local"
+
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o "${archive}"
+          test -s "${archive}"
+          echo "${XCODEGEN_SHA256}  ${archive}" | shasum -a 256 -c -
+
+          rm -rf "${extract_dir}"
+          mkdir -p "${extract_dir}"
+          unzip -q "${archive}" -d "${extract_dir}"
+
+          src_dir="${extract_dir}"
+          if [ -d "${extract_dir}/xcodegen" ]; then
+            src_dir="${extract_dir}/xcodegen"
+          fi
+
+          test -f "${src_dir}/install.sh" || { echo "::error::XcodeGen install.sh not found in extracted archive"; exit 1; }
+          test -f "${src_dir}/bin/xcodegen" || { echo "::error::XcodeGen binary not found in extracted archive"; exit 1; }
+
+          chmod +x "${src_dir}/install.sh"
+          chmod +x "${src_dir}/bin/xcodegen"
+          sudo "${src_dir}/install.sh" "${install_prefix}"
+
+          command -v xcodegen
           xcodegen --version
+          xcodegen --version | grep -F "${XCODEGEN_VERSION}"
 
       - name: Generate Xcode project
         run: |
