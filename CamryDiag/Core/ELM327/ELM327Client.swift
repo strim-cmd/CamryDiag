@@ -1252,34 +1252,40 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
     }
 
     private func decodeAdapterData(_ data: Data, generation currentGeneration: UInt64) -> String? {
-        guard let decoded = String(data: data, encoding: .ascii) else {
-            let bytes = [UInt8](data)
-            let nonASCIIByteCount = bytes.reduce(into: 0) { count, byte in
-                if byte > 0x7F { count += 1 }
-            }
-            let previewBytes = Array(bytes.prefix(64))
-            let hexPreview = previewBytes
-                .map { String(format: "%02X", Int($0)) }
-                .joined(separator: " ")
-
-            recordLog(
-                category: .elm327,
-                severity: .error,
-                name: "receiveDecodeFailure",
-                message: "Ответ адаптера содержит байты вне ASCII.",
-                sessionIdentifier: "generation-\(currentGeneration)",
-                commandIdentifier: pending.map { "cmd-\($0.id)" },
-                metadata: [
-                    "byteCount": String(bytes.count),
-                    "nonASCIIByteCount": String(nonASCIIByteCount),
-                    "hexPreviewTruncated": String(bytes.count > previewBytes.count)
-                ],
-                rawResponse: hexPreview,
-                errorClass: .transport
-            )
-            return nil
+        let bytes = [UInt8](data)
+        let nonASCIIBytes = bytes.filter { $0 > 0x7F }
+        guard !nonASCIIBytes.isEmpty else {
+            return String(data: data, encoding: .ascii)
         }
-        return decoded
+
+        let isAdapterResetResponse = pending?.command == "ATZ"
+        let previewBytes = Array(bytes.prefix(64))
+        let hexPreview = previewBytes
+            .map { String(format: "%02X", Int($0)) }
+            .joined(separator: " ")
+
+        recordLog(
+            category: .elm327,
+            severity: isAdapterResetResponse ? .warning : .error,
+            name: isAdapterResetResponse ? "receiveNonASCIIBytesDuringReset" : "receiveDecodeFailure",
+            message: isAdapterResetResponse
+                ? "Ответ ATZ содержит байты вне ASCII; исходные байты сохранены в hex, текстовый поток продолжен."
+                : "Ответ адаптера содержит байты вне ASCII.",
+            sessionIdentifier: "generation-\(currentGeneration)",
+            commandIdentifier: pending.map { "cmd-\($0.id)" },
+            metadata: [
+                "byteCount": String(bytes.count),
+                "nonASCIIByteCount": String(nonASCIIBytes.count),
+                "hexPreviewTruncated": String(bytes.count > previewBytes.count),
+                "command": pending?.command ?? ""
+            ],
+            rawResponse: hexPreview,
+            errorClass: isAdapterResetResponse ? .protocolError : .transport
+        )
+
+        guard isAdapterResetResponse else { return nil }
+        let asciiBytes = bytes.filter { $0 <= 0x7F }
+        return String(bytes: asciiBytes, encoding: .ascii)
     }
 
     private func appendLocked(_ chunk: String, generation currentGeneration: UInt64) {
