@@ -19,6 +19,7 @@ defaults:
 env:
   PROJECT_FILE: CamryDiag.xcodeproj
   SCHEME: CamryDiag
+  DEVICE_SCHEME: CamryDiagDevice
   APP_TARGET: CamryDiag
   TEST_TARGET: CamryDiagTests
   DERIVED_DATA_PATH: DerivedData
@@ -353,7 +354,7 @@ jobs:
           set -euo pipefail
           xcodebuild build \
             -project "$PROJECT_FILE" \
-            -target "$APP_TARGET" \
+            -scheme "$DEVICE_SCHEME" \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$DERIVED_DATA_PATH" \

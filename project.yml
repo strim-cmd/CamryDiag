@@ -32,6 +32,11 @@ schemes:
       targets:
         - CamryDiagTests
 
+  CamryDiagDevice:
+    build:
+      targets:
+        CamryDiag: all
+
 targets:
   CamryDiag:
     type: application
