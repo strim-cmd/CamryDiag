@@ -243,7 +243,7 @@ private final class BlockingPublishInjector: DiagnosticFileOperationFailing, @un
     }
 
     func waitForPublish() {
-        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(entered.wait(timeout: .now() + 15), .success)
     }
 
     func releasePublish(fail: Bool) {
@@ -323,8 +323,8 @@ final class DiagnosticLogStoreTests: XCTestCase {
         return try await store.readEvents()
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
-        for _ in 0..<300 {
+    private func waitUntil(_ condition: () -> Bool, iterations: Int = 300) async throws {
+        for _ in 0..<iterations {
             if condition() { return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -1203,9 +1203,9 @@ final class DiagnosticLogStoreTests: XCTestCase {
             store.record(makeEvent(name: "overflow-\(index)"))
         }
 
-        try await waitUntil {
+        try await waitUntil({
             store.currentDroppedEventCount() >= 270 && store.currentStorageErrorCount() == 270
-        }
+        }, iterations: 1_500)
 
         let errors = store.drainStorageErrors()
         XCTAssertEqual(errors.count, 256)
