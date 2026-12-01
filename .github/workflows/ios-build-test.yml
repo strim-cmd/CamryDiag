@@ -348,6 +348,41 @@ jobs:
           print(f"Verified {expected} executed XCTest cases across {len(suites)} suites.")
           PY
 
+      - name: Build unsigned iPhone IPA
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project "$PROJECT_FILE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CAMRYDIAG_DEVELOPMENT_TEAM= \
+            CAMRYDIAG_BUNDLE_IDENTIFIER="$CI_BUNDLE_IDENTIFIER" \
+            2>&1 | tee iphone-build.log
+
+          APP_PATH="$DERIVED_DATA_PATH/Build/Products/Release-iphoneos/CamryDiag.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Device app bundle was not produced at $APP_PATH"
+            exit 1
+          fi
+
+          PACKAGE_DIR="$RUNNER_TEMP/camrydiag-unsigned-ipa"
+          mkdir -p "$PACKAGE_DIR/Payload"
+          ditto "$APP_PATH" "$PACKAGE_DIR/Payload/CamryDiag.app"
+          (cd "$PACKAGE_DIR" && zip -qr "$GITHUB_WORKSPACE/CamryDiag-unsigned.ipa" Payload)
+          test -s "$GITHUB_WORKSPACE/CamryDiag-unsigned.ipa"
+          echo "Created unsigned iPhone IPA."
+
+      - name: Upload unsigned iPhone IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: camrydiag-unsigned-iphone-ipa
+          path: CamryDiag-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload build and XCTest logs
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
