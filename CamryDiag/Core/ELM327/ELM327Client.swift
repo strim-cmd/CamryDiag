@@ -1201,16 +1201,8 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
             switch event {
             case .data(let data):
-                guard let chunk = String(data: data, encoding: .ascii) else {
+                guard let chunk = self.decodeAdapterData(data, generation: currentGeneration) else {
                     let failure = ELMError.connectionFailed("Не удалось декодировать ответ адаптера.")
-                    self.recordLog(
-                        category: .elm327,
-                        severity: .error,
-                        name: "receiveDecodeFailure",
-                        message: DiagnosticLogSanitizer.text(failure.localizedDescription),
-                        sessionIdentifier: "generation-\(currentGeneration)",
-                        errorClass: .transport
-                    )
                     self.handleTransportFailureLocked(
                         error: failure,
                         generation: currentGeneration,
@@ -1221,16 +1213,8 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
                 self.appendLocked(chunk, generation: currentGeneration)
             case .closed(let finalData):
                 if let finalData {
-                    guard let chunk = String(data: finalData, encoding: .ascii) else {
+                    guard let chunk = self.decodeAdapterData(finalData, generation: currentGeneration) else {
                         let failure = ELMError.connectionFailed("Не удалось декодировать ответ адаптера.")
-                        self.recordLog(
-                            category: .elm327,
-                            severity: .error,
-                            name: "receiveDecodeFailure",
-                            message: DiagnosticLogSanitizer.text(failure.localizedDescription),
-                            sessionIdentifier: "generation-\(currentGeneration)",
-                            errorClass: .transport
-                        )
                         self.handleTransportFailureLocked(
                             error: failure,
                             generation: currentGeneration,
@@ -1265,6 +1249,37 @@ final class ELM327Client: ObservableObject, @unchecked Sendable {
 
             self.receiveNextLocked(generation: currentGeneration)
         }
+    }
+
+    private func decodeAdapterData(_ data: Data, generation currentGeneration: UInt64) -> String? {
+        guard let decoded = String(data: data, encoding: .ascii) else {
+            let bytes = [UInt8](data)
+            let nonASCIIByteCount = bytes.reduce(into: 0) { count, byte in
+                if byte > 0x7F { count += 1 }
+            }
+            let previewBytes = Array(bytes.prefix(64))
+            let hexPreview = previewBytes
+                .map { String(format: "%02X", Int($0)) }
+                .joined(separator: " ")
+
+            recordLog(
+                category: .elm327,
+                severity: .error,
+                name: "receiveDecodeFailure",
+                message: "Ответ адаптера содержит байты вне ASCII.",
+                sessionIdentifier: "generation-\(currentGeneration)",
+                commandIdentifier: pending.map { "cmd-\($0.id)" },
+                metadata: [
+                    "byteCount": String(bytes.count),
+                    "nonASCIIByteCount": String(nonASCIIByteCount),
+                    "hexPreviewTruncated": String(bytes.count > previewBytes.count)
+                ],
+                rawResponse: hexPreview,
+                errorClass: .transport
+            )
+            return nil
+        }
+        return decoded
     }
 
     private func appendLocked(_ chunk: String, generation currentGeneration: UInt64) {
