@@ -5,9 +5,12 @@ import SwiftUI
 final class AppContainer: ObservableObject {
     let viewModel: DiagnosticsViewModel
     let logViewModel: DiagnosticLogViewModel
+    let vehicleProfileUseCase: VehicleProfileUseCaseProtocol
 
-    init() {
-        let logStore = DiagnosticFileLogStore()
+    init(
+        logStore: DiagnosticFileLogStore = DiagnosticFileLogStore(),
+        vehicleProfileStore: VehicleProfileStoring = JSONVehicleProfileStore()
+    ) {
         let logger = logStore
         let bundle = Bundle.main
         let logExporter = DiagnosticLogExporter(
@@ -20,5 +23,6 @@ final class AppContainer: ObservableObject {
         let useCase = DiagnosticsUseCase(session: session, logger: logger)
         self.viewModel = DiagnosticsViewModel(useCase: useCase, logger: logger)
         self.logViewModel = DiagnosticLogViewModel(reader: logStore, exporter: logExporter)
+        self.vehicleProfileUseCase = VehicleProfileUseCase(store: vehicleProfileStore)
     }
 }
