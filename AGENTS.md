@@ -1,9 +1,14 @@
 # CamryDiag — OpenCode Project Instructions
 
-Before making changes, read PROJECT_CONTEXT.md completely.
+## Start of session
+- Read `DEVELOPMENT_STATE.md` first: branch, verified commit, stage, blockers, next step.
+- Read `PROJECT_CONTEXT.md` only when the task needs stable architecture, OBD/ELM327 protocol or safety decisions.
+- Read `docs/history/STATUS_LOG.md` only when historical evidence is explicitly requested.
+- Do not re-read files already read in this session unless they changed or you need a different section.
+- Prefer targeted `grep`/`glob` and exact `file:line` reads. Do not load `CODE_AUDIT.md`, `CamryDiag_Master_Development_Roadmap.md`, `opencode-debug-config.txt` or generated logs unless the task requires them.
 
 ## Mission
-Build CamryDiag: a personal native iPhone OBD-II diagnostic app for a 2013 Toyota Camry 2.0 using a Wi-Fi ELM327.
+Build CamryDiag: a personal native iPhone OBD-II diagnostic app for a 2013 Toyota Camry XV50 1AZ-FE 2.0 L using a Wi-Fi ELM327.
 
 ## Hard constraints
 - Personal-use project, not a commercial product.
@@ -12,31 +17,35 @@ Build CamryDiag: a personal native iPhone OBD-II diagnostic app for a 2013 Toyot
 - Distinguish confirmed facts, proposals, hypotheses and unknowns.
 - Never claim compilation, tests, installation or hardware compatibility unless actually verified.
 - Never invent Toyota-specific PIDs, ECU capabilities, DTC causes, adapter IPs or ports.
-- Generic OBD-II does not guarantee ABS, SRS, transmission or body-module access.
-- Do not clear DTCs or issue ECU write commands without explicit user confirmation and a warning about loss of diagnostic/freeze-frame/readiness information.
-- Do not encourage app operation while driving.
+- Generic OBD-II does not guarantee ABS, SRS, transmission, body-module or other non-powertrain access.
+- Read-only first. Do not clear DTCs (Mode 04), run actuator tests/adaptations/coding, or issue ECU writes without explicit user authorization for that exact operation and a warning about loss of DTC/freeze-frame/readiness information.
+- Do not encourage app operation while driving; test parked.
 - Prefer small, reviewable changes and tests; avoid unrelated refactors.
+- Do not modify `.opencode/agents/`, switch branches, rewrite Git history, commit or push unless explicitly requested.
+- Do not change providers or API keys without separate permission.
 
 ## Engineering expectations
-- Proposed stack: Swift, SwiftUI, Apple Network framework (NWConnection), local persistence.
+- Stack: Swift, SwiftUI, Apple Network framework (`NWConnection`), local persistence.
 - Separate transport, ELM327 protocol, OBD-II commands, response framing/parsing, vehicle logic and UI.
 - Serialize commands for basic ELM327 adapters.
-- Handle TCP fragmentation, > prompt framing, timeouts, echo, headers, adapter errors, disconnect and reconnect.
+- Handle TCP fragmentation, `>` prompt framing, timeouts, echo, headers, adapter errors, disconnect and reconnect.
 - Query supported PID bitmaps; unsupported values must not appear as zero.
-- Add parser tests using explicit captured response fixtures.
-- Treat previous starter code as an unverified prototype until audited.
-- Handle iOS Local Network privacy permission and validate on a real iPhone.
+- Add parser tests using explicit captured or synthetic response fixtures; label their provenance.
+- Treat un-audited starter code as an unverified prototype.
+- Handle the iOS Local Network privacy permission and validate on a real iPhone.
+- Never claim Camry/ELM327 compatibility without reproducible tests and hardware evidence.
 
 ## Agents
-The public project tree contains one project-specific agent: `.opencode/agents/automotive-diagnostics-engineer.md`. Use only installed files and exact IDs. The eight previously vendored Agency agents are excluded from the public tree and preserved only in an external local backup; do not recreate them.
+Only `.opencode/agents/automotive-diagnostics-engineer.md` is installed. The eight previously vendored Agency agents are excluded and preserved only in an external local backup; do not recreate them. Use exact installed IDs.
 
 ## Workflow
-1. Inspect and report workspace state.
-2. Define requirements and architecture before implementation.
+1. Read `DEVELOPMENT_STATE.md`; inspect only files relevant to the task.
+2. Confirm requirements and architecture before implementation when needed.
 3. Validate automotive protocol assumptions.
 4. Implement one small vertical slice at a time.
 5. Test, review and report evidence.
-6. Update PROJECT_CONTEXT.md when decisions change.
+6. At stage close: update `DEVELOPMENT_STATE.md`; append superseded details to `docs/history/STATUS_LOG.md`; update `PROJECT_CONTEXT.md` only when a stable decision changes.
 
-## First task
-Read PROJECT_CONTEXT.md, inspect the repository and .opencode/agents/, then report confirmed state and prioritized next steps. Do not modify files until the inspection report is presented.
+## Reporting
+- Keep the final report short: changed files, checks run with results, risks/unknowns, next step.
+- Do not restate project history or duplicate content already in the context files.

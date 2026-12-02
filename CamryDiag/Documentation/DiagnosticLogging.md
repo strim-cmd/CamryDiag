@@ -2,7 +2,7 @@
 
 ## Status
 
-Stage 5.0 adds persistent, structured, local-only diagnostic logging. The feature and its storage-consistency/privacy remediation passed GitHub Actions run `46607281923` on commit `bcfec90c8734adcb0fa5cfc5ddf33c0c64e417dc`: simulator build passed and 319 XCTest cases across 23 suites passed. No physical iPhone, ELM327 adapter or vehicle has been tested. Stage 5.2 local remediation is not included in that CI result.
+Stage 5.0 adds persistent, structured, local-only diagnostic logging. The feature and its storage-consistency/privacy remediation passed GitHub Actions run `46607281923` on commit `bcfec90c8734adcb0fa5cfc5ddf33c0c64e417dc`: simulator build passed and 319 XCTest cases across 23 suites passed. Stage 5.2 remediation passed GitHub Actions run `46627073258` on commit `c3b3b9f`. A real Wi-Fi ELM327 smoke test of generic OBD-II is recorded in `HARDWARE_VALIDATION.md`; it is not a long-duration stability test.
 
 ## Architecture
 
@@ -64,7 +64,7 @@ The log screen exports the filtered event list as a JSON document with app versi
 - Staged writes prevent stale bytes after clear and protect readers from slow writers, but a process termination between staging and commit leaves that event uncommitted; stale staging files are removed on the next store initialization. A failed publication preserves the previous snapshot and drops only the staged event being published. A tombstone whose physical cleanup fails is kept outside the working directory, reported through the typed error queue, and retried on the next initialization.
 - Sanitizer regex coverage is heuristic. The XCTest coverage passed in GitHub Actions; this Windows workspace cannot run native XCTest, and new Unicode-property or lookbehind patterns must be exercised by CI.
 - The UIKit Share Sheet is exercised through export data tests only; no UI automation or real-device share test has been run.
-- No real ELM327 adapter or OBD-II vehicle has been used for validation.
-- Native `xcodebuild` is unavailable in this Windows workspace; the verified Stage 5.0 build and test results are from GitHub Actions. Subsequent local changes still need their own CI run.
+- Hardware evidence is limited to the generic OBD-II smoke test in `HARDWARE_VALIDATION.md`; long-duration stability, reconnect behavior and non-powertrain modules remain unvalidated.
+- Native `xcodebuild` is unavailable in this Windows workspace; verified build and test results come from GitHub Actions. Future code changes still need their own CI run.
 - Existing A3 Domain-to-Core coupling remains unchanged. `Scripts/check_dependency_direction.py` enforces import-direction limits for the single-target layout and includes a synthetic forbidden-import self-test; it does not resolve type-level coupling through shared compilation.
-- The deferred `DiagnosticsViewModel` connection-state ordering race has a local Stage 5.2 remediation; it is uncommitted and awaits CI validation.
+- The `DiagnosticsViewModel` connection-state ordering race was remediated in Stage 5.2 (`c3b3b9f`, CI run `46627073258`).

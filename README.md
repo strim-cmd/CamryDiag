@@ -3,9 +3,9 @@
 Персональный OBD-II клиент для Toyota Camry 2013 2.0 и Wi-Fi ELM327.
 
 ## Состояние
-STAGE 5.0 — verified by GitHub Actions run 41 on commit `bcfec90c8734adcb0fa5cfc5ddf33c0c64e417dc`: iOS Simulator build passed and 319 XCTest cases across 23 suites passed. Real iPhone, Wi-Fi ELM327 and Camry validation has not been performed. Stage 5.1 read-only readiness audit is complete; current Stage 5.2 remediation is local and awaits CI. Details: `PROJECT_CONTEXT.md`, `CODE_AUDIT.md` and `CamryDiag/Documentation/DiagnosticLogging.md`.
+STAGE 5.0 — verified by GitHub Actions run `46607281923` on commit `bcfec90c8734adcb0fa5cfc5ddf33c0c64e417dc`: iOS Simulator build passed and 319 XCTest cases across 23 suites passed. Stage 5.1 read-only readiness audit is complete. Stage 5.2 passed GitHub Actions run `46627073258` after commit `c3b3b9f`. A real Wi-Fi ELM327 smoke test of generic OBD-II has been completed; it does not cover ABS, SRS, TCM, body modules or Toyota Enhanced Diagnostics. Details: `DEVELOPMENT_STATE.md`, `HARDWARE_VALIDATION.md`, `CODE_AUDIT.md` and `CamryDiag/Documentation/DiagnosticLogging.md`.
 
-Stage 3.1 (historical): сохранено разделение на слои, добавлены конфигурация XcodeGen, XCTest target и тесты для OBD-парсера, ELM-фрейминга, use case, Domain-состояний и ограничения очереди команд. Сборка и тесты не запускались в этом окружении: Windows, Xcode недоступен. Приложение всё ещё не готово к установке без Mac с Xcode, подписи и проверки на реальном iPhone/ELM327.
+Stage 3.1 (historical): сохранено разделение на слои, добавлены конфигурация XcodeGen, XCTest target и тесты для OBD-парсера, ELM-фрейминга, use case, Domain-состояний и ограничения очереди команд. Сборка и тесты не запускались в этом окружении: Windows, Xcode недоступен. На момент Stage 3.1 приложение не было готово к установке без Mac с Xcode, подписи и проверки на реальном iPhone/ELM327; текущий аппаратный статус — в `HARDWARE_VALIDATION.md`.
 
 ## Сборка и тесты
 Источник Xcode-проекта — `project.yml`; готовый `.xcodeproj` не хранится в репозитории.
@@ -50,8 +50,9 @@ Stage 3.1 (historical): сохранено разделение на слои, �
   пока не сохранены диагностические данные.
 - Не используйте приложение во время движения. Подключение и наблюдение выполняйте
   безопасно, предпочтительно на стоянке.
-- Реализованные PID, частоты опроса и ответы ЭБУ нужно проверить на конкретном автомобиле
-  и адаптере. Это диагностический инструмент, не замена профессиональной проверке.
+- Реализованные PID и ответы ЭБУ прошли smoke-проверку на конкретном автомобиле и
+  адаптере; длительная стабильность и не-силовые блоки не проверены. Это
+  диагностический инструмент, не замена профессиональной проверке.
 
 ## Historical validation status (Stage 3.2, GitHub Actions)
 | Check | Status |
@@ -63,7 +64,9 @@ Stage 3.1 (historical): сохранено разделение на слои, �
 | Simulator installation | PASS; no `MissingBundleID` or `MissingBundleExecutable` |
 | XCTest execution | PASS; `Executed 25 tests, with 0 failures (0 unexpected)` |
 | XCTest cases executed | PASS; six required suites confirmed |
-| Physical iPhone / Wi-Fi ELM327 / Camry | Not tested |
+| Physical iPhone / Wi-Fi ELM327 / Camry | Not tested as of Stage 3.2 |
+
+Current hardware status is recorded in `HARDWARE_VALIDATION.md`; this and the Stage 3.1 table below remain historical snapshots.
 
 Suite results: `OBDParserFixtureTests` 6/6, `ELMProtocolTests` 3/3, `ELM327ClientQueueTests` 5/5, `ELMEndpointValidatorTests` 3/3, `DiagnosticsUseCaseTests` 6/6, `DomainStateTests` 2/2.
 
@@ -80,10 +83,10 @@ Known warnings: Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSe
 | `xcodegen generate` | Not run — XcodeGen unavailable here |
 | Swift build | Not run — Swift/Xcode unavailable here |
 | XCTest execution | Not run — Xcode unavailable here |
-| Simulator / iPhone / ELM327 / Camry | Not tested |
+| Simulator / iPhone / ELM327 / Camry | Not tested as of Stage 3.1 |
 
 ## Следующий этап
-Stage 5.0 прошёл CI на указанном выше коммите. Следующий этап — завершить и проверить Stage 5.2: обработку порядка событий соединения и сохранение отрицательных ответов ECU. После этого остаётся первое подключение на стоящем автомобиле: подтвердить IP/порт и ответы ATI/ATDP, затем сверить поддерживаемые PID. Подробный статус: `PROJECT_CONTEXT.md`.
+Stage 5.0 и Stage 5.2 прошли CI (run `46607281923` и run `46627073258`). Выполнена аппаратная smoke-проверка generic OBD-II на реальном Wi-Fi ELM327; результаты и ограничения — в `HARDWARE_VALIDATION.md`. Следующий шаг — отдельно оценить необходимость проверки длительной стабильности и переподключения; ABS/SRS/TCM/кузовные ECU и Toyota Enhanced Diagnostics не проверялись. Подробный статус: `DEVELOPMENT_STATE.md`.
 
 ## License
 Original CamryDiag source code is released under the MIT License; see `LICENSE`. Third-party components, if any, remain under their own licenses and are not covered by this grant.
