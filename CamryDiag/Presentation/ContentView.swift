@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var viewModel: DiagnosticsViewModel
     @ObservedObject var logViewModel: DiagnosticLogViewModel
+    @ObservedObject var profileViewModel: VehicleProfileViewModel
     @State private var host = ""
     @State private var port = ""
     @State private var freezeFrameFrame = 0
@@ -25,13 +26,41 @@ struct ContentView: View {
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("CamryDiag")
+            .onAppear { profileViewModel.loadIfNeeded() }
         }
     }
 
     private var vehicleCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("TOYOTA CAMRY").font(.headline)
-            Text("2013 • 2.0 • OBD-II").font(.subheadline).foregroundStyle(.secondary)
+            switch profileViewModel.state {
+            case .loading:
+                Text("Профиль автомобиля").font(.headline)
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Загрузка профиля…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            case .empty:
+                Text("Добавьте автомобиль").font(.headline)
+                Text("Профиль автомобиля ещё не настроен.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            case .loaded(let profile):
+                Text(profile.displayName).font(.headline)
+                Text("\(profile.modelYear) • \(String(format: "%.1f", profile.displacementLiters)) л • \(profile.engineCode)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            case .failed(let message):
+                Text("Не удалось загрузить профиль").font(.headline)
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Повторить") {
+                    profileViewModel.reload()
+                }
+                .buttonStyle(.bordered)
+            }
             Text("Персональный диагностический сканер")
                 .font(.caption).foregroundStyle(.secondary)
         }

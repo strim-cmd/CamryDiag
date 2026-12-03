@@ -58,6 +58,18 @@ final class AppContainerTests: XCTestCase {
         XCTAssertEqual(store.currentSavedProfile(), profile)
     }
 
+    func testContainerBindsProfileViewModelToInjectedStore() throws {
+        defer { cleanupTemporaryDirectories() }
+        let store = FakeVehicleProfileStore()
+        let profile = makeProfile()
+        store.setStoredProfile(profile)
+        let container = try makeContainer(vehicleProfileStore: store)
+
+        container.vehicleProfileViewModel.loadIfNeeded()
+
+        XCTAssertEqual(container.vehicleProfileViewModel.state, .loaded(profile))
+    }
+
     private func cleanupTemporaryDirectories() {
         for directory in temporaryDirectories {
             try? FileManager.default.removeItem(at: directory)

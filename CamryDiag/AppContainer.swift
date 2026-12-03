@@ -6,6 +6,7 @@ final class AppContainer: ObservableObject {
     let viewModel: DiagnosticsViewModel
     let logViewModel: DiagnosticLogViewModel
     let vehicleProfileUseCase: VehicleProfileUseCaseProtocol
+    let vehicleProfileViewModel: VehicleProfileViewModel
 
     init(
         logStore: DiagnosticFileLogStore = DiagnosticFileLogStore(),
@@ -23,6 +24,8 @@ final class AppContainer: ObservableObject {
         let useCase = DiagnosticsUseCase(session: session, logger: logger)
         self.viewModel = DiagnosticsViewModel(useCase: useCase, logger: logger)
         self.logViewModel = DiagnosticLogViewModel(reader: logStore, exporter: logExporter)
-        self.vehicleProfileUseCase = VehicleProfileUseCase(store: vehicleProfileStore)
+        let vehicleProfileUseCase = VehicleProfileUseCase(store: vehicleProfileStore)
+        self.vehicleProfileUseCase = vehicleProfileUseCase
+        self.vehicleProfileViewModel = VehicleProfileViewModel(useCase: vehicleProfileUseCase)
     }
 }

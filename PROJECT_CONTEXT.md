@@ -53,10 +53,12 @@ architecture, OBD/ELM327 protocol or safety decisions.
   - `Core/ELM327` — client, initialization, frames and response framing.
   - `Core/OBD` — commands, PID ranges/metadata, live-data and freeze-frame decoders, DTC parser, fixtures.
   - `Domain` — diagnostic, freeze-frame, DTC, report and log models/events.
-  - `Application` — use case, session, report builder, PID support cache, logging protocol.
-  - `Persistence` — JSONL diagnostic log store with rotation, retention and repair.
-  - `Presentation` — SwiftUI views, view model and report formatter.
+  - `Application` — use cases, session, report builder, PID support cache, logging protocol.
+  - `Persistence` — JSONL diagnostic log store with rotation, retention and repair; versioned JSON vehicle-profile store.
+  - `Presentation` — SwiftUI views, view models and report formatter.
+  - `App` — `AppContainer` composition root and `CamryDiagApp` root view.
 - All layers compile into one target; do not assume module isolation.
+- Vehicle profile lifecycle is presentation-owned: `VehicleProfileViewModel` loads, reloads and saves through `VehicleProfileUseCase`; it exposes `loading`/`empty`/`loaded`/`failed` and does not auto-create a profile. Profile data is not used for OBD identity detection, PID discovery, reports or logging; VIN is not displayed.
 
 ## Implemented read-only OBD support
 - Mode 01 PIDs `010C`, `0105`, `010D`; generic supported-PID bitmap discovery `0100`–`01E0`.
@@ -80,7 +82,7 @@ architecture, OBD/ELM327 protocol or safety decisions.
 
 ## Verified vs unverified facts
 - Verified standard behavior: OBD-II service/PID semantics and generic-module limitations above; ELM327 serial framing requirements.
-- Verified by project tests/CI: parsers, framing, initialization, DTC, freeze-frame and logging behavior. Current `HEAD` passed 319 XCTest cases across 23 suites on GitHub Actions.
+- Verified by project tests/CI: parsers, framing, initialization, DTC, freeze-frame and logging behavior. Current `HEAD` `09d3f0f` passed 342 XCTest cases across 27 suites on GitHub Actions run `46921104690`. Stage 5.3.4 lifecycle changes are implemented locally but not CI-verified; expected inventory is 354 XCTest cases across 28 suites.
 - Fixtures in `OBDParserFixtures.swift` and the other test fixtures are synthetic/deterministic; they are not claimed as real vehicle captures.
 - Unverified: Toyota-specific PIDs, scaling, ECU addresses/calibration and enhanced diagnostics; real adapter firmware/AT-command support; real Camry values; adapter IP/port; ABS/SRS/TCM/body access; any successful vehicle session.
 - Never claim compatibility with this Camry until reproducible tests and actual adapter/vehicle evidence exist.
