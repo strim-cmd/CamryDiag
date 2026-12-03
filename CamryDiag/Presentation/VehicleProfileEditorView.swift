@@ -75,7 +75,11 @@ struct VehicleProfileEditorView: View {
                     }
                 }
             }
-            .navigationTitle("Новый автомобиль")
+            .navigationTitle(
+                profileViewModel.isEditingExistingProfile
+                    ? "Редактировать автомобиль"
+                    : "Новый автомобиль"
+            )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Отмена") {

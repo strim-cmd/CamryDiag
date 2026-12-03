@@ -58,6 +58,10 @@ struct ContentView: View {
                 Text("\(profile.modelYear) • \(String(format: "%.1f", profile.displacementLiters)) л • \(profile.engineCode)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Button("Редактировать") {
+                    profileViewModel.presentEditEditor()
+                }
+                .buttonStyle(.bordered)
             case .failed(let message):
                 Text("Не удалось загрузить профиль").font(.headline)
                 Text(message)

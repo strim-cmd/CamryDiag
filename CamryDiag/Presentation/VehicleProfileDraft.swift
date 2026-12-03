@@ -94,7 +94,10 @@ struct VehicleProfileDraft: Equatable, Sendable {
     ///
     /// Year and displacement parse errors are reported before the Domain
     /// validation, which remains fail-fast.
-    func makeProfile(updatedAt: Date) throws -> VehicleProfile {
+    func makeProfile(
+        updatedAt: Date,
+        sourceOverride: VehicleProfileSource? = nil
+    ) throws -> VehicleProfile {
         let profile = VehicleProfile(
             displayName: Self.trimmed(displayName),
             make: Self.trimmed(make),
@@ -106,7 +109,7 @@ struct VehicleProfileDraft: Equatable, Sendable {
             market: Self.optionalValue(market),
             trim: Self.optionalValue(trim),
             vin: try Self.optionalVIN(vin),
-            source: source,
+            source: sourceOverride ?? source,
             updatedAt: updatedAt
         )
 

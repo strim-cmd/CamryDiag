@@ -16,9 +16,20 @@ final class VehicleProfileViewModel: ObservableObject {
     @Published var isEditorPresented = false
     @Published var editorDraft = VehicleProfileDraft()
 
+    private enum EditorMode {
+        case create
+        case edit(VehicleProfile)
+    }
+
     private let useCase: VehicleProfileUseCaseProtocol
     private let now: () -> Date
     private var loadAttempted = false
+    private var editorMode: EditorMode?
+
+    var isEditingExistingProfile: Bool {
+        guard case .some(.edit) = editorMode else { return false }
+        return true
+    }
 
     init(
         useCase: VehicleProfileUseCaseProtocol,
@@ -30,7 +41,17 @@ final class VehicleProfileViewModel: ObservableObject {
 
     func presentCreateEditor() {
         guard case .empty = state else { return }
+        editorMode = .create
         editorDraft = VehicleProfileDraft()
+        editorFieldErrors = [:]
+        saveError = nil
+        isEditorPresented = true
+    }
+
+    func presentEditEditor() {
+        guard case .loaded(let profile) = state else { return }
+        editorMode = .edit(profile)
+        editorDraft = VehicleProfileDraft(profile: profile)
         editorFieldErrors = [:]
         saveError = nil
         isEditorPresented = true
@@ -38,21 +59,38 @@ final class VehicleProfileViewModel: ObservableObject {
 
     func dismissEditor() {
         isEditorPresented = false
+        editorMode = nil
         editorFieldErrors = [:]
         saveError = nil
     }
 
     @discardableResult
     func saveEditorDraft() -> Bool {
-        guard case .empty = state else { return false }
-        guard isEditorPresented else { return false }
+        guard isEditorPresented, let editorMode else { return false }
 
         editorFieldErrors = [:]
         saveError = nil
 
+        let sourceOverride: VehicleProfileSource?
+        switch editorMode {
+        case .create:
+            guard case .empty = state else { return false }
+            sourceOverride = nil
+        case .edit(let originalProfile):
+            guard case .loaded(let currentProfile) = state else { return false }
+            guard currentProfile == originalProfile else {
+                saveError = "Профиль автомобиля был изменён. Закройте редактор и откройте его снова."
+                return false
+            }
+            sourceOverride = originalProfile.source
+        }
+
         let profile: VehicleProfile
         do {
-            profile = try editorDraft.makeProfile(updatedAt: now())
+            profile = try editorDraft.makeProfile(
+                updatedAt: now(),
+                sourceOverride: sourceOverride
+            )
         } catch let error as VehicleProfileDraftError {
             editorFieldErrors[error.field] = error.errorDescription
                 ?? "Проверьте значение поля."
@@ -65,6 +103,7 @@ final class VehicleProfileViewModel: ObservableObject {
         save(profile)
         guard saveError == nil else { return false }
         isEditorPresented = false
+        editorMode = nil
         return true
     }
 

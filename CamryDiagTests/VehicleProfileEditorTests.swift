@@ -53,6 +53,7 @@ private final class FakeEditorProfileStore: VehicleProfileStoring, @unchecked Se
 @MainActor
 final class VehicleProfileEditorTests: XCTestCase {
     private let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+    private let originalDate = Date(timeIntervalSince1970: 1_600_000_000)
 
     func testOpeningEditorFromEmptyState() {
         let (viewModel, _) = makeEmptyViewModel()
@@ -299,6 +300,202 @@ final class VehicleProfileEditorTests: XCTestCase {
         XCTAssertEqual(store.saveCallCount(), 0)
     }
 
+    func testOpeningEditorFromLoadedStatePrefillsAllFields() {
+        let originalProfile = makeExpectedProfile(
+            source: .adapterRead,
+            updatedAt: originalDate,
+            market: "Europe",
+            trim: "Comfort",
+            vin: "JTNBE46K073012345"
+        )
+        let (viewModel, _) = makeLoadedViewModel(profile: originalProfile)
+
+        viewModel.presentEditEditor()
+
+        XCTAssertTrue(viewModel.isEditorPresented)
+        XCTAssertTrue(viewModel.isEditingExistingProfile)
+        XCTAssertEqual(viewModel.editorDraft, VehicleProfileDraft(profile: originalProfile))
+        XCTAssertEqual(viewModel.editorDraft.displayName, "Toyota Camry XV50")
+        XCTAssertEqual(viewModel.editorDraft.modelYearText, "2013")
+        XCTAssertEqual(viewModel.editorDraft.displacementText, "2.0")
+        XCTAssertEqual(viewModel.editorDraft.market, "Europe")
+        XCTAssertEqual(viewModel.editorDraft.trim, "Comfort")
+        XCTAssertEqual(viewModel.editorDraft.vin, "JTNBE46K073012345")
+        XCTAssertTrue(viewModel.editorFieldErrors.isEmpty)
+        XCTAssertNil(viewModel.saveError)
+    }
+
+    func testEditingUsesInjectedUpdatedAt() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+
+        viewModel.presentEditEditor()
+        viewModel.editorDraft.displayName = "Toyota Camry XV50 2.0"
+        XCTAssertTrue(viewModel.saveEditorDraft())
+
+        XCTAssertEqual(store.currentSavedProfile()?.updatedAt, fixedDate)
+    }
+
+    func testSuccessfulEditPersistsUpdatedProfileAndClosesEditor() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+
+        viewModel.presentEditEditor()
+        viewModel.editorDraft.displayName = "Toyota Camry XV50 2.0"
+        viewModel.editorDraft.market = "Europe"
+
+        XCTAssertTrue(viewModel.saveEditorDraft())
+
+        guard let savedProfile = store.currentSavedProfile() else {
+            return XCTFail("Expected saved profile")
+        }
+        XCTAssertEqual(savedProfile.displayName, "Toyota Camry XV50 2.0")
+        XCTAssertEqual(savedProfile.market, "Europe")
+        XCTAssertEqual(savedProfile.updatedAt, fixedDate)
+        XCTAssertEqual(store.saveCallCount(), 1)
+        XCTAssertEqual(viewModel.state, .loaded(savedProfile))
+        XCTAssertFalse(viewModel.isEditorPresented)
+        XCTAssertFalse(viewModel.isEditingExistingProfile)
+        XCTAssertNil(viewModel.saveError)
+        XCTAssertTrue(viewModel.editorFieldErrors.isEmpty)
+    }
+
+    func testEditingPreservesOriginalSourceEvenIfDraftSourceDiffers() {
+        let originalProfile = makeExpectedProfile(
+            source: .adapterRead,
+            updatedAt: originalDate
+        )
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+
+        viewModel.presentEditEditor()
+        viewModel.editorDraft = makeValidDraft()
+
+        XCTAssertTrue(viewModel.saveEditorDraft())
+        XCTAssertEqual(store.currentSavedProfile()?.source, VehicleProfileSource.adapterRead)
+    }
+
+    func testEditValidationErrorDoesNotSaveAndKeepsEditorOpen() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+
+        viewModel.presentEditEditor()
+        viewModel.editorDraft.make = " "
+
+        XCTAssertFalse(viewModel.saveEditorDraft())
+        XCTAssertNotNil(viewModel.editorError(for: .make))
+        XCTAssertTrue(viewModel.isEditorPresented)
+        XCTAssertTrue(viewModel.isEditingExistingProfile)
+        XCTAssertEqual(viewModel.state, .loaded(originalProfile))
+        XCTAssertEqual(store.saveCallCount(), 0)
+    }
+
+    func testEditStorageErrorPreservesDraftAndLoadedState() throws {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+        store.setSaveError(VehicleProfileStoreError.writeFailed)
+
+        viewModel.presentEditEditor()
+        viewModel.editorDraft.displayName = "Toyota Camry XV50 2.0"
+        let draft = viewModel.editorDraft
+
+        XCTAssertFalse(viewModel.saveEditorDraft())
+
+        let message = try XCTUnwrap(VehicleProfileStoreError.writeFailed.errorDescription)
+        XCTAssertTrue(viewModel.isEditorPresented)
+        XCTAssertTrue(viewModel.isEditingExistingProfile)
+        XCTAssertEqual(viewModel.editorDraft, draft)
+        XCTAssertEqual(viewModel.state, .loaded(originalProfile))
+        XCTAssertEqual(viewModel.saveError, message)
+        XCTAssertNil(store.currentSavedProfile())
+        XCTAssertEqual(store.saveCallCount(), 1)
+    }
+
+    func testEditCanBeRetriedAfterStorageError() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+        store.setSaveError(VehicleProfileStoreError.writeFailed)
+
+        viewModel.presentEditEditor()
+        viewModel.editorDraft.displayName = "Toyota Camry XV50 2.0"
+
+        XCTAssertFalse(viewModel.saveEditorDraft())
+        XCTAssertEqual(store.saveCallCount(), 1)
+
+        store.setSaveError(nil)
+
+        XCTAssertTrue(viewModel.saveEditorDraft())
+        XCTAssertEqual(store.saveCallCount(), 2)
+        XCTAssertEqual(store.currentSavedProfile()?.displayName, "Toyota Camry XV50 2.0")
+        XCTAssertFalse(viewModel.isEditorPresented)
+        XCTAssertNil(viewModel.saveError)
+    }
+
+    func testCancelEditDoesNotSaveOrChangeProfile() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+
+        viewModel.presentEditEditor()
+        viewModel.dismissEditor()
+
+        XCTAssertFalse(viewModel.isEditorPresented)
+        XCTAssertFalse(viewModel.isEditingExistingProfile)
+        XCTAssertEqual(viewModel.state, .loaded(originalProfile))
+        XCTAssertEqual(store.saveCallCount(), 0)
+        XCTAssertNil(store.currentSavedProfile())
+        XCTAssertNil(viewModel.saveError)
+    }
+
+    func testPresentEditEditorIsRejectedWithoutLoadedProfile() {
+        let (viewModel, store) = makeEmptyViewModel()
+
+        viewModel.presentEditEditor()
+
+        XCTAssertFalse(viewModel.isEditorPresented)
+        XCTAssertFalse(viewModel.isEditingExistingProfile)
+        XCTAssertEqual(viewModel.state, .empty)
+        XCTAssertEqual(viewModel.editorDraft, VehicleProfileDraft())
+        XCTAssertFalse(viewModel.saveEditorDraft())
+        XCTAssertEqual(store.saveCallCount(), 0)
+    }
+
+    func testSavingEditAfterDismissIsRejected() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+
+        viewModel.presentEditEditor()
+        viewModel.dismissEditor()
+        viewModel.editorDraft = makeValidDraft()
+
+        XCTAssertFalse(viewModel.saveEditorDraft())
+        XCTAssertEqual(store.saveCallCount(), 0)
+        XCTAssertEqual(viewModel.state, .loaded(originalProfile))
+        XCTAssertNil(store.currentSavedProfile())
+    }
+
+    func testEditRejectsStaleProfileFromReload() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+        viewModel.presentEditEditor()
+
+        let replacementProfile = makeExpectedProfile(
+            displayName: "Обновлённый автомобиль",
+            updatedAt: originalDate
+        )
+        store.setStoredProfile(replacementProfile)
+        viewModel.reload()
+        XCTAssertEqual(viewModel.state, .loaded(replacementProfile))
+
+        viewModel.editorDraft.displayName = "Устаревшее изменение"
+
+        XCTAssertFalse(viewModel.saveEditorDraft())
+        XCTAssertNotNil(viewModel.saveError)
+        XCTAssertTrue(viewModel.isEditorPresented)
+        XCTAssertTrue(viewModel.isEditingExistingProfile)
+        XCTAssertEqual(viewModel.state, .loaded(replacementProfile))
+        XCTAssertEqual(store.saveCallCount(), 0)
+        XCTAssertNil(store.currentSavedProfile())
+    }
+
     private func makeEmptyViewModel() -> (VehicleProfileViewModel, FakeEditorProfileStore) {
         let store = FakeEditorProfileStore()
         let date = fixedDate
@@ -339,21 +536,27 @@ final class VehicleProfileEditorTests: XCTestCase {
     }
 
     private func makeExpectedProfile(
-        displacementLiters: Double = 2.0
+        displacementLiters: Double = 2.0,
+        displayName: String = "Toyota Camry XV50",
+        source: VehicleProfileSource = .userConfirmed,
+        updatedAt: Date? = nil,
+        market: String? = nil,
+        trim: String? = nil,
+        vin: String? = nil
     ) -> VehicleProfile {
         VehicleProfile(
-            displayName: "Toyota Camry XV50",
+            displayName: displayName,
             make: "Toyota",
             model: "Camry",
             generation: "XV50",
             modelYear: 2013,
             engineCode: "1AZ-FE",
             displacementLiters: displacementLiters,
-            market: nil,
-            trim: nil,
-            vin: nil,
-            source: .userConfirmed,
-            updatedAt: fixedDate
+            market: market,
+            trim: trim,
+            vin: vin,
+            source: source,
+            updatedAt: updatedAt ?? fixedDate
         )
     }
 }
