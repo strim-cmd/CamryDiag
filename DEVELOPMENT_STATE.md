@@ -4,17 +4,18 @@ Last updated: 2026-12-03. Current state only; history lives in `docs/history/STA
 
 ## Branch and verified commit
 - Branch: `opencode/setup` (no branch switch performed).
-- `HEAD`: `09d3f0f962b8cb68110368575d4ebfa48325d119`, equal to `origin/opencode/setup`.
-- `HEAD` verified by GitHub Actions run `46921104690` (2026-12-03): success; `Executed 342 tests, with 0 failures`, `Verified 342 executed XCTest cases across 27 suites`, and `Created unsigned iPhone IPA`.
-- Stage 5.3.1 domain model is committed at `19ccde36803919f6c435315299891993e3f7445a`; Stage 5.3.2 persistence is committed at `8a0591e81b8630b1c00a3eb073bd0ac8dfffa02e`; Stage 5.3.3 composition is committed at `09d3f0f962b8cb68110368575d4ebfa48325d119`.
-- The working tree was clean and synced with `origin/opencode/setup` after the Stage 5.3.3 push.
+- `HEAD`: `763223ea59a3c25389e7961607d9b43ac2a0e956`, equal to `origin/opencode/setup`.
+- `HEAD` verified by GitHub Actions run `47046519629` (2026-12-03): success; `Executed 354 tests, with 0 failures`, `Verified 354 executed XCTest cases across 28 suites`, iOS build succeeded, and `Created unsigned iPhone IPA`.
+- Stage 5.3.1 domain model is committed at `19ccde36803919f6c435315299891993e3f7445a`; Stage 5.3.2 persistence is committed at `8a0591e81b8630b1c00a3eb073bd0ac8dfffa02e`; Stage 5.3.3 composition is committed at `09d3f0f962b8cb68110368575d4ebfa48325d119`; Stage 5.3.4 lifecycle is committed at `763223ea59a3c25389e7961607d9b43ac2a0e956`.
+- The working tree was clean and synced with `origin/opencode/setup` after the Stage 5.3.4 push; the current uncommitted tree contains the Stage 5.3.5.0 documentation baseline and the Stage 5.3.5.1 draft, tests and CI inventory, while `HEAD` remains `763223ea59a3c25389e7961607d9b43ac2a0e956`.
 
 ## Stage 5.3 — Vehicle profile
 - Stage 5.3.1 added `VehicleProfile` with validation for required fields, VIN, model year and displacement, plus `VehicleProfileModelTests` (9 tests).
 - Stage 5.3.2 added the Application `VehicleProfileStoring` port and `JSONVehicleProfileStore` with versioned JSON, atomic writes and explicit storage errors, plus `VehicleProfileStoreTests` (7 tests).
 - Stage 5.3.2 is committed and CI-verified: 335 XCTest cases across 25 suites, 0 failures.
 - Stage 5.3.3 added `VehicleProfileUseCase` and wired the profile store through `AppContainer` with 7 tests; committed at `09d3f0f` and CI-verified at 342 XCTest / 27 suites.
-- Stage 5.3.4 Vehicle Profile Lifecycle is implemented locally but is not committed or CI-verified: `VehicleProfileViewModel`, dynamic profile card, `VehicleProfileViewModelTests` (11 tests) and `AppContainerTests` (3 tests). Expected CI inventory: 354 XCTest / 28 suites.
+- Stage 5.3.4 Vehicle Profile Lifecycle is ACCEPTED at commit `763223ea59a3c25389e7961607d9b43ac2a0e956`: it adds `VehicleProfileViewModel`, the dynamic profile card, `VehicleProfileViewModelTests` (11 tests) and `AppContainerTests` (3 tests). GitHub Actions run `47046519629` passed 354 XCTest across 28 suites with 0 failures, iOS build SUCCESS, and an unsigned iPhone IPA.
+- Stage 5.3.5.1 Vehicle Profile Draft is in progress in the working tree: `VehicleProfileDraft`, `VehicleProfileDraftTests` (21 tests) and an updated CI inventory (375 expected XCTest cases across 29 suites). It is uncommitted and not CI-verified.
 
 ## Real connection to Camry
 - Real hardware smoke test completed on a Wi-Fi ELM327 reporting `ELM327 v1.5`; adapter-reported protocol `ISO 15765-4 (CAN 11/500)`. Details and caveats: `HARDWARE_VALIDATION.md`.
@@ -25,12 +26,13 @@ Last updated: 2026-12-03. Current state only; history lives in `docs/history/STA
 - Adapter IP/port and hardware details beyond reported `ELM327 v1.5` were not recorded.
 
 ## Current stage and next step
-- Current stage: Stage 5.3.4 Vehicle Profile Lifecycle is implemented in the working tree; commit and CI verification are pending. It is not accepted until CI succeeds.
-- Scope completed locally: added `VehicleProfileViewModel` with `loading`/`empty`/`loaded`/`failed`, one-time loading, reload and save handling; wired it through `AppContainer` and `ContentView`; added 11 lifecycle tests and one `AppContainer` injection test. OBD/ELM327 behavior, Domain, Persistence and reporting are unchanged.
-- Next step: review the full diff, commit when approved, and verify on GitHub Actions with expected `354` XCTest / `28` suites.
+- Current stage: Stage 5.3.4 Vehicle Profile Lifecycle is ACCEPTED; Stage 5.3.5.1 Vehicle Profile Draft is an uncommitted working-tree slice, not accepted or CI-verified.
+- Stage 5.3.4 delivered `VehicleProfileViewModel` with `loading`/`empty`/`loaded`/`failed`, one-time loading, reload and save handling; it is wired through `AppContainer` and `ContentView`, with 11 lifecycle tests and one `AppContainer` injection test. OBD/ELM327 behavior, Domain, Persistence and reporting are unchanged.
+- Stage 5.3.5.1 added a Presentation-only draft that normalizes form strings, preserves the profile source, delegates validation to the existing Domain model and maps validation errors to form fields, plus 21 tests and CI inventory updates. It does not change Domain, Persistence, Application, AppContainer, `VehicleProfileViewModel`, OBD/ELM327 behavior or reporting.
+- Next step: complete local checks, review the uncommitted slice and verify the updated 375/29 inventory in CI before considering Stage 5.3.5.1 accepted; `HEAD` remains `763223ea59a3c25389e7961607d9b43ac2a0e956`.
 
 ## Blockers and open checks
-- Stage 5.3.4 CI verification is pending; no commit has been created.
+- Stage 5.3.4 has no open CI blocker; Stage 5.3.5.1 is implemented only in the working tree and XCTest/CI verification for its 375/29 inventory is pending.
 - Adapter vendor/chipset, exact firmware build beyond reported `ELM327 v1.5`, IP address and TCP port are unknown.
 - User-controlled Mac/Xcode for signing and iPhone installation is unconfirmed; CI produces an unsigned IPA only.
 - Parser/protocol fixtures remain synthetic; the hardware smoke test is documented, but no raw adapter/ECU capture is committed as a fixture.
@@ -40,7 +42,8 @@ Last updated: 2026-12-03. Current state only; history lives in `docs/history/STA
 - Accepted technical debt A3 (Domain-to-Core OBD type dependency) is deferred; see `PROJECT_CONTEXT.md`.
 
 ## Recent changes
-- Working tree (uncommitted): Stage 5.3.4 vehicle profile lifecycle, dynamic profile card, 11 lifecycle tests and 1 AppContainer injection test; CI pending.
+- `763223e`: Stage 5.3.4 vehicle profile lifecycle accepted; CI run `47046519629` passed 354 XCTest / 28 suites with 0 failures and created the unsigned iPhone IPA.
+- Working tree: Stage 5.3.5.1 draft, 21 tests, CI inventory and Stage 5.3.5.0 documentation baseline are uncommitted; no CI run exists for this slice.
 - `09d3f0f`: add vehicle profile application composition (use case, AppContainer wiring, 7 tests).
 - `8a0591e`: add vehicle profile persistence (Application port, JSON store, 7 tests).
 - `19ccde3`: add vehicle profile domain model and 9 validation tests.

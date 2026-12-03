@@ -116,7 +116,9 @@ Stage 5.3.2 added the Application storage port, versioned JSON persistence, atom
 
 Stage 5.3.3 added `VehicleProfileUseCase`, wired the profile store through `AppContainer` with injectable dependencies, and added 7 composition tests; commit `09d3f0f962b8cb68110368575d4ebfa48325d119`. GitHub Actions run `46921104690` passed `342` XCTest across `27` suites with 0 failures and created the unsigned IPA.
 
-Stage 5.3.4 is implemented in the local working tree but not committed or CI-verified. It adds `VehicleProfileViewModel` with `loading`/`empty`/`loaded`/`failed`, one-time loading, reload and save handling, wires it through `AppContainer`, `CamryDiagApp` and the dynamic `ContentView` vehicle card, and adds 11 lifecycle tests plus one `AppContainer` injection test. The expected CI inventory is `354` XCTest across `28` suites. The stage is not accepted until CI succeeds. Domain, Persistence, OBD/ELM327, PID discovery, decoding, reporting, `DiagnosticLogViewModel`, `.opencode/agents/` and OmniRoute were not changed.
+Stage 5.3.4 is ACCEPTED at commit `763223ea59a3c25389e7961607d9b43ac2a0e956`. It adds `VehicleProfileViewModel` with `loading`/`empty`/`loaded`/`failed`, one-time loading, reload and save handling, wires it through `AppContainer`, `CamryDiagApp` and the dynamic `ContentView` vehicle card, and adds 11 lifecycle tests plus one `AppContainer` injection test. GitHub Actions run `47046519629` passed `354` XCTest across `28` suites with 0 failures, iOS build SUCCESS, and created the unsigned iPhone IPA. Domain, Persistence, OBD/ELM327, PID discovery, decoding, reporting, `DiagnosticLogViewModel`, `.opencode/agents/` and OmniRoute were not changed.
+
+Stage 5.3.5 Vehicle Profile Editor remains incomplete. Stage 5.3.5.1 has an uncommitted working-tree `VehicleProfileDraft`, 21 tests and a CI inventory update (375 expected cases across 29 suites); it is not accepted or CI-verified.
 
 ## Immediate next actions (historical, from initial handoff)
 1. Inspect current workspace and report actual path.

@@ -82,7 +82,7 @@ architecture, OBD/ELM327 protocol or safety decisions.
 
 ## Verified vs unverified facts
 - Verified standard behavior: OBD-II service/PID semantics and generic-module limitations above; ELM327 serial framing requirements.
-- Verified by project tests/CI: parsers, framing, initialization, DTC, freeze-frame and logging behavior. Current `HEAD` `09d3f0f` passed 342 XCTest cases across 27 suites on GitHub Actions run `46921104690`. Stage 5.3.4 lifecycle changes are implemented locally but not CI-verified; expected inventory is 354 XCTest cases across 28 suites.
+- Verified by project tests/CI: parsers, framing, initialization, DTC, freeze-frame, logging and vehicle-profile lifecycle behavior. Current `HEAD` `763223ea59a3c25389e7961607d9b43ac2a0e956` passed 354 XCTest cases across 28 suites on GitHub Actions run `47046519629`, with iOS build SUCCESS and an unsigned iPhone IPA. Stage 5.3.4 is ACCEPTED; Stage 5.3.5.1 adds an uncommitted, not CI-verified Presentation draft with 21 tests, and the CI inventory now expects 375 cases across 29 suites pending verification.
 - Fixtures in `OBDParserFixtures.swift` and the other test fixtures are synthetic/deterministic; they are not claimed as real vehicle captures.
 - Unverified: Toyota-specific PIDs, scaling, ECU addresses/calibration and enhanced diagnostics; real adapter firmware/AT-command support; real Camry values; adapter IP/port; ABS/SRS/TCM/body access; any successful vehicle session.
 - Never claim compatibility with this Camry until reproducible tests and actual adapter/vehicle evidence exist.
