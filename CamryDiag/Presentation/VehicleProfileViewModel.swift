@@ -12,12 +12,68 @@ enum VehicleProfileState: Equatable, Sendable {
 final class VehicleProfileViewModel: ObservableObject {
     @Published private(set) var state: VehicleProfileState = .loading
     @Published private(set) var saveError: String?
+    @Published private(set) var editorFieldErrors: [VehicleProfileDraftField: String] = [:]
+    @Published var isEditorPresented = false
+    @Published var editorDraft = VehicleProfileDraft()
 
     private let useCase: VehicleProfileUseCaseProtocol
+    private let now: () -> Date
     private var loadAttempted = false
 
-    init(useCase: VehicleProfileUseCaseProtocol) {
+    init(
+        useCase: VehicleProfileUseCaseProtocol,
+        now: @escaping () -> Date = { Date() }
+    ) {
         self.useCase = useCase
+        self.now = now
+    }
+
+    func presentCreateEditor() {
+        guard case .empty = state else { return }
+        editorDraft = VehicleProfileDraft()
+        editorFieldErrors = [:]
+        saveError = nil
+        isEditorPresented = true
+    }
+
+    func dismissEditor() {
+        isEditorPresented = false
+        editorFieldErrors = [:]
+        saveError = nil
+    }
+
+    @discardableResult
+    func saveEditorDraft() -> Bool {
+        guard case .empty = state else { return false }
+        guard isEditorPresented else { return false }
+
+        editorFieldErrors = [:]
+        saveError = nil
+
+        let profile: VehicleProfile
+        do {
+            profile = try editorDraft.makeProfile(updatedAt: now())
+        } catch let error as VehicleProfileDraftError {
+            editorFieldErrors[error.field] = error.errorDescription
+                ?? "Проверьте значение поля."
+            return false
+        } catch {
+            saveError = saveErrorMessage(for: error)
+            return false
+        }
+
+        save(profile)
+        guard saveError == nil else { return false }
+        isEditorPresented = false
+        return true
+    }
+
+    func editorError(for field: VehicleProfileDraftField) -> String? {
+        editorFieldErrors[field]
+    }
+
+    func clearEditorError(for field: VehicleProfileDraftField) {
+        editorFieldErrors[field] = nil
     }
 
     func loadIfNeeded() {

@@ -27,6 +27,9 @@ struct ContentView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("CamryDiag")
             .onAppear { profileViewModel.loadIfNeeded() }
+            .sheet(isPresented: $profileViewModel.isEditorPresented) {
+                VehicleProfileEditorView(profileViewModel: profileViewModel)
+            }
         }
     }
 
@@ -46,6 +49,10 @@ struct ContentView: View {
                 Text("Профиль автомобиля ещё не настроен.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                Button("Добавить автомобиль") {
+                    profileViewModel.presentCreateEditor()
+                }
+                .buttonStyle(.borderedProminent)
             case .loaded(let profile):
                 Text(profile.displayName).font(.headline)
                 Text("\(profile.modelYear) • \(String(format: "%.1f", profile.displacementLiters)) л • \(profile.engineCode)")

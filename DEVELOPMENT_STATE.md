@@ -4,10 +4,11 @@ Last updated: 2026-12-03. Current state only; history lives in `docs/history/STA
 
 ## Branch and verified commit
 - Branch: `opencode/setup` (no branch switch performed).
-- `HEAD`: docs-only Stage 5.3.5.1 acceptance follow-up on top of implementation commit `e13a9a3ed4000fe312b60a64832dc3c8de63e476`, equal to `origin/opencode/setup`.
+- `HEAD`: `5217581b19a4ea21f4244d62c566e74e416a8038` (docs-only Stage 5.3.5.1 acceptance follow-up on top of implementation commit `e13a9a3ed4000fe312b60a64832dc3c8de63e476`), equal to `origin/opencode/setup`.
 - Implementation commit `e13a9a3ed4000fe312b60a64832dc3c8de63e476` verified by GitHub Actions run `47064694881` (2026-12-03): success; 375/375 XCTest across 29 suites, 0 failures, 0 skipped, `VehicleProfileDraftTests` 21/21, iOS build SUCCESS, and an unsigned iPhone IPA validated as a ZIP.
 - Stage 5.3.1 domain model is committed at `19ccde36803919f6c435315299891993e3f7445a`; Stage 5.3.2 persistence is committed at `8a0591e81b8630b1c00a3eb073bd0ac8dfffa02e`; Stage 5.3.3 composition is committed at `09d3f0f962b8cb68110368575d4ebfa48325d119`; Stage 5.3.4 lifecycle is committed at `763223ea59a3c25389e7961607d9b43ac2a0e956`; Stage 5.3.5.1 draft is committed at `e13a9a3ed4000fe312b60a64832dc3c8de63e476`.
 - The working tree was clean and synced with `origin/opencode/setup` before the docs-only acceptance follow-up. The Stage 5.3.5.0 documentation baseline and Stage 5.3.5.1 draft, tests and CI inventory are committed in `e13a9a3`; the follow-up changes only documentation and is not part of the implementation commit.
+- The current working tree contains uncommitted Stage 5.3.5.2 implementation, tests, CI inventory updates and documentation updates; `HEAD` remains `5217581b19a4ea21f4244d62c566e74e416a8038`. These changes are not published on remote and have no CI run.
 
 ## Stage 5.3 — Vehicle profile
 - Stage 5.3.1 added `VehicleProfile` with validation for required fields, VIN, model year and displacement, plus `VehicleProfileModelTests` (9 tests).
@@ -16,6 +17,7 @@ Last updated: 2026-12-03. Current state only; history lives in `docs/history/STA
 - Stage 5.3.3 added `VehicleProfileUseCase` and wired the profile store through `AppContainer` with 7 tests; committed at `09d3f0f` and CI-verified at 342 XCTest / 27 suites.
 - Stage 5.3.4 Vehicle Profile Lifecycle is ACCEPTED at commit `763223ea59a3c25389e7961607d9b43ac2a0e956`: it adds `VehicleProfileViewModel`, the dynamic profile card, `VehicleProfileViewModelTests` (11 tests) and `AppContainerTests` (3 tests). GitHub Actions run `47046519629` passed 354 XCTest across 28 suites with 0 failures, iOS build SUCCESS, and an unsigned iPhone IPA.
 - Stage 5.3.5.1 Vehicle Profile Draft is ACCEPTED at implementation commit `e13a9a3ed4000fe312b60a64832dc3c8de63e476`: it adds `VehicleProfileDraft`, `VehicleProfileDraftTests` (21 tests) and an updated CI inventory (375 XCTest cases across 29 suites). GitHub Actions run `47064694881` passed 375/375 XCTest with 0 failures and 0 skipped, iOS build SUCCESS, and an unsigned iPhone IPA validated as a ZIP. The IPA is not signed and is not ready for installation; the docs-only acceptance follow-up is separate from the implementation commit.
+- Stage 5.3.5.2 Vehicle creation from empty state is IMPLEMENTED in the working tree, with FINAL REVIEW PASS WITH NOTES, PENDING CI. It is not accepted, not committed, not published on remote and not CI-verified. It adds `VehicleProfileEditorView`, an empty-state "Добавить автомобиль" sheet, draft/field error/save handling in `VehicleProfileViewModel`, and `VehicleProfileEditorTests` (17 tests). Save guards prevent create-flow writes outside the empty editor state, so an existing profile is not overwritten through the create flow. The current CI inventory expects 392 XCTest cases across 30 suites.
 
 ## Real connection to Camry
 - Real hardware smoke test completed on a Wi-Fi ELM327 reporting `ELM327 v1.5`; adapter-reported protocol `ISO 15765-4 (CAN 11/500)`. Details and caveats: `HARDWARE_VALIDATION.md`.
@@ -26,13 +28,15 @@ Last updated: 2026-12-03. Current state only; history lives in `docs/history/STA
 - Adapter IP/port and hardware details beyond reported `ELM327 v1.5` were not recorded.
 
 ## Current stage and next step
-- Current stage: Stage 5.3.5.1 Vehicle Profile Draft is ACCEPTED; Stage 5.3.5.2 has not started.
+- Current stage: Stage 5.3.5.1 Vehicle Profile Draft is ACCEPTED; Stage 5.3.5.2 Vehicle creation from empty state is IMPLEMENTED, FINAL REVIEW PASS WITH NOTES, PENDING CI, and is not accepted or CI-verified.
 - Stage 5.3.4 delivered `VehicleProfileViewModel` with `loading`/`empty`/`loaded`/`failed`, one-time loading, reload and save handling; it is wired through `AppContainer` and `ContentView`, with 11 lifecycle tests and one `AppContainer` injection test. OBD/ELM327 behavior, Domain, Persistence and reporting are unchanged.
 - Stage 5.3.5.1 added a Presentation-only draft that normalizes form strings, preserves the profile source, delegates validation to the existing Domain model and maps validation errors to form fields, plus 21 tests and CI inventory updates. It is committed at `e13a9a3` and CI-verified by run `47064694881`. It does not change Domain, Persistence, Application, AppContainer, `VehicleProfileViewModel`, OBD/ELM327 behavior or reporting.
-- Next step: await explicit instruction for Stage 5.3.5.2. The docs-only acceptance follow-up commit is separate from the Stage 5.3.5.1 implementation commit.
+- Stage 5.3.5.2 adds an empty-state “Добавить автомобиль” sheet backed by `VehicleProfileEditorView`; the editor keeps entered values, shows field errors from `VehicleProfileDraft`, and saves through the existing `VehicleProfileViewModel` and use case. Save guards require the empty editor state, so create-flow cannot replace an existing profile. Final review is PASS WITH NOTES; the slice is uncommitted, unpublished and has no CI evidence.
+- Next step: publish the uncommitted Stage 5.3.5.2 slice and verify CI only after explicit authorization. CI was not run for this slice because the changes are not on remote. Do not start Stage 5.3.5.3.
 
 ## Blockers and open checks
 - Stage 5.3.4 and Stage 5.3.5.1 have no open CI blocker. Stage 5.3.5.1 acceptance is based on implementation commit `e13a9a3` and run `47064694881`; the docs-only follow-up has its own CI run.
+- Stage 5.3.5.2 is uncommitted and unpublished; CI was not run for its 392/30 inventory, so compilation and XCTest remain unconfirmed. The local Windows workspace has no Swift/Xcode toolchain.
 - Adapter vendor/chipset, exact firmware build beyond reported `ELM327 v1.5`, IP address and TCP port are unknown.
 - User-controlled Mac/Xcode for signing and iPhone installation is unconfirmed; CI produces an unsigned IPA only.
 - Parser/protocol fixtures remain synthetic; the hardware smoke test is documented, but no raw adapter/ECU capture is committed as a fixture.
@@ -45,6 +49,7 @@ Last updated: 2026-12-03. Current state only; history lives in `docs/history/STA
 - `763223e`: Stage 5.3.4 vehicle profile lifecycle accepted; CI run `47046519629` passed 354 XCTest / 28 suites with 0 failures and created the unsigned iPhone IPA.
 - `e13a9a3`: Stage 5.3.5.1 vehicle profile draft accepted; CI run `47064694881` passed 375/375 XCTest across 29 suites with 0 failures and 0 skipped, `VehicleProfileDraftTests` 21/21, and created an unsigned iPhone IPA validated as a ZIP.
 - Docs follow-up: Stage 5.3.5.1 acceptance record only; no source, workflow, agent or OmniRoute changes.
+- Working tree: Stage 5.3.5.2 editor, 17 tests, 392/30 CI inventory and documentation are uncommitted; no CI run exists for this slice.
 - `09d3f0f`: add vehicle profile application composition (use case, AppContainer wiring, 7 tests).
 - `8a0591e`: add vehicle profile persistence (Application port, JSON store, 7 tests).
 - `19ccde3`: add vehicle profile domain model and 9 validation tests.

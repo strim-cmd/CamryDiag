@@ -1,6 +1,6 @@
 import Foundation
 
-enum VehicleProfileDraftField: String, CaseIterable, Equatable, Sendable {
+enum VehicleProfileDraftField: String, CaseIterable, Hashable, Sendable {
     case displayName
     case make
     case model
