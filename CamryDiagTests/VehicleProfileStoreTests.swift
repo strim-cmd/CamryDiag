@@ -12,6 +12,12 @@ private struct FailingVehicleProfileWriter: VehicleProfileFileWriting {
     }
 }
 
+private struct FailingVehicleProfileDeleter: VehicleProfileFileDeleting {
+    func delete(at url: URL) throws {
+        throw VehicleProfileStoreError.deleteFailed
+    }
+}
+
 final class VehicleProfileStoreTests: XCTestCase {
     private let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
     private var directories: [URL] = []
@@ -166,6 +172,50 @@ final class VehicleProfileStoreTests: XCTestCase {
         XCTAssertThrowsError(try store.load()) { error in
             XCTAssertEqual(error as? VehicleProfileStoreError, .readFailed)
         }
+    }
+
+    func testDeleteRemovesStoredProfileFile() throws {
+        let directory = try makeDirectory()
+        let store = JSONVehicleProfileStore(directory: directory)
+        try store.save(makeProfile())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL(in: directory).path))
+
+        try store.delete()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL(in: directory).path))
+        XCTAssertNil(try store.load())
+    }
+
+    func testDeleteWhenFileIsMissingSucceedsRepeatedly() throws {
+        let directory = try makeDirectory()
+        let store = JSONVehicleProfileStore(directory: directory)
+
+        try store.delete()
+        try store.delete()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL(in: directory).path))
+        XCTAssertNil(try store.load())
+    }
+
+    func testDeleteFailurePreservesExistingFileAndProfile() throws {
+        let directory = try makeDirectory()
+        let original = makeProfile()
+        let store = JSONVehicleProfileStore(directory: directory)
+        try store.save(original)
+        let originalData = try Data(contentsOf: fileURL(in: directory))
+
+        let failingStore = JSONVehicleProfileStore(
+            directory: directory,
+            deleter: FailingVehicleProfileDeleter()
+        )
+
+        XCTAssertThrowsError(try failingStore.delete()) { error in
+            XCTAssertEqual(error as? VehicleProfileStoreError, .deleteFailed)
+        }
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL(in: directory).path))
+        XCTAssertEqual(try Data(contentsOf: fileURL(in: directory)), originalData)
+        XCTAssertEqual(try store.load(), original)
     }
 
     private func makeDirectory() throws -> URL {

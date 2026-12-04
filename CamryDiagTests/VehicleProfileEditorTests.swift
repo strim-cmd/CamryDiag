@@ -48,6 +48,13 @@ private final class FakeEditorProfileStore: VehicleProfileStoring, @unchecked Se
         }
         savedProfile = profile
     }
+
+    func delete() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        storedProfile = nil
+        savedProfile = nil
+    }
 }
 
 @MainActor

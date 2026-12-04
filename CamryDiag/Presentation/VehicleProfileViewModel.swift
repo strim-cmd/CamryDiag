@@ -12,6 +12,9 @@ enum VehicleProfileState: Equatable, Sendable {
 final class VehicleProfileViewModel: ObservableObject {
     @Published private(set) var state: VehicleProfileState = .loading
     @Published private(set) var saveError: String?
+    @Published private(set) var deleteError: String?
+    @Published private(set) var isDeleting = false
+    @Published var isDeleteConfirmationPresented = false
     @Published private(set) var editorFieldErrors: [VehicleProfileDraftField: String] = [:]
     @Published var isEditorPresented = false
     @Published var editorDraft = VehicleProfileDraft()
@@ -62,6 +65,42 @@ final class VehicleProfileViewModel: ObservableObject {
         editorMode = nil
         editorFieldErrors = [:]
         saveError = nil
+    }
+
+    func requestDeleteProfile() {
+        guard case .loaded = state, !isDeleting else { return }
+        deleteError = nil
+        isDeleteConfirmationPresented = true
+    }
+
+    func cancelDeleteProfile() {
+        isDeleteConfirmationPresented = false
+    }
+
+    @discardableResult
+    func confirmDeleteProfile() -> Bool {
+        guard isDeleteConfirmationPresented, !isDeleting else { return false }
+        guard case .loaded = state else {
+            isDeleteConfirmationPresented = false
+            return false
+        }
+
+        isDeleting = true
+        defer { isDeleting = false }
+
+        do {
+            try useCase.delete()
+            deleteError = nil
+            saveError = nil
+            state = .empty
+            loadAttempted = true
+            isDeleteConfirmationPresented = false
+            return true
+        } catch {
+            deleteError = deleteErrorMessage(for: error)
+            isDeleteConfirmationPresented = false
+            return false
+        }
     }
 
     @discardableResult
@@ -128,6 +167,7 @@ final class VehicleProfileViewModel: ObservableObject {
 
     func save(_ profile: VehicleProfile) {
         saveError = nil
+        deleteError = nil
         do {
             try useCase.save(profile)
             state = .loaded(profile)
@@ -138,6 +178,7 @@ final class VehicleProfileViewModel: ObservableObject {
 
     private func load() {
         state = .loading
+        deleteError = nil
         do {
             let profile = try useCase.load()
             saveError = nil
@@ -165,5 +206,13 @@ final class VehicleProfileViewModel: ObservableObject {
             return description
         }
         return "Не удалось сохранить профиль автомобиля."
+    }
+
+    private func deleteErrorMessage(for error: Error) -> String {
+        if let localized = error as? LocalizedError,
+           let description = localized.errorDescription {
+            return description
+        }
+        return "Не удалось удалить профиль автомобиля."
     }
 }

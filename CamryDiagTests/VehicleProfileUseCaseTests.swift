@@ -4,6 +4,7 @@ import XCTest
 private enum FakeVehicleProfileStoreError: Error, Equatable, Sendable {
     case load
     case save
+    case delete
 }
 
 private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked Sendable {
@@ -12,6 +13,8 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
     private var savedProfile: VehicleProfile?
     private var loadError: FakeVehicleProfileStoreError?
     private var saveError: FakeVehicleProfileStoreError?
+    private var deleteError: FakeVehicleProfileStoreError?
+    private var deleteCalls = 0
 
     func setStoredProfile(_ profile: VehicleProfile?) {
         lock.lock()
@@ -31,10 +34,22 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
         lock.unlock()
     }
 
+    func setDeleteError(_ error: FakeVehicleProfileStoreError?) {
+        lock.lock()
+        deleteError = error
+        lock.unlock()
+    }
+
     func currentSavedProfile() -> VehicleProfile? {
         lock.lock()
         defer { lock.unlock() }
         return savedProfile
+    }
+
+    func deleteCallCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return deleteCalls
     }
 
     func load() throws -> VehicleProfile? {
@@ -53,6 +68,20 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
             throw saveError
         }
         savedProfile = profile
+    }
+
+    func delete() throws {
+        lock.lock()
+        deleteCalls += 1
+        let error = deleteError
+        lock.unlock()
+        if let error {
+            throw error
+        }
+        lock.lock()
+        storedProfile = nil
+        savedProfile = nil
+        lock.unlock()
     }
 }
 
@@ -106,6 +135,26 @@ final class VehicleProfileUseCaseTests: XCTestCase {
             XCTAssertEqual(error as? FakeVehicleProfileStoreError, .save)
         }
         XCTAssertNil(store.currentSavedProfile())
+    }
+
+    func testDeleteForwardsToStore() throws {
+        let store = FakeVehicleProfileStore()
+        let useCase = VehicleProfileUseCase(store: store)
+
+        try useCase.delete()
+
+        XCTAssertEqual(store.deleteCallCount(), 1)
+    }
+
+    func testDeletePropagatesStoreError() {
+        let store = FakeVehicleProfileStore()
+        store.setDeleteError(.delete)
+        let useCase = VehicleProfileUseCase(store: store)
+
+        XCTAssertThrowsError(try useCase.delete()) { error in
+            XCTAssertEqual(error as? FakeVehicleProfileStoreError, .delete)
+        }
+        XCTAssertEqual(store.deleteCallCount(), 1)
     }
 
     private func makeProfile() -> VehicleProfile {

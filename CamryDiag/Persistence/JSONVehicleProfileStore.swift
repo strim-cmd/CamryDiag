@@ -10,10 +10,21 @@ struct AtomicVehicleProfileFileWriter: VehicleProfileFileWriting {
     }
 }
 
+protocol VehicleProfileFileDeleting: Sendable {
+    func delete(at url: URL) throws
+}
+
+struct FileSystemVehicleProfileFileDeleter: VehicleProfileFileDeleting {
+    func delete(at url: URL) throws {
+        try FileManager.default.removeItem(at: url)
+    }
+}
+
 enum VehicleProfileStoreError: Error, LocalizedError, Equatable, Sendable {
     case directoryUnavailable
     case readFailed
     case writeFailed
+    case deleteFailed
     case corruptedData
     case unsupportedSchemaVersion(Int)
     case encodingFailed
@@ -27,6 +38,8 @@ enum VehicleProfileStoreError: Error, LocalizedError, Equatable, Sendable {
             return "Не удалось прочитать профиль автомобиля."
         case .writeFailed:
             return "Не удалось сохранить профиль автомобиля."
+        case .deleteFailed:
+            return "Не удалось удалить профиль автомобиля."
         case .corruptedData:
             return "Файл профиля автомобиля повреждён или имеет неверный формат."
         case .unsupportedSchemaVersion(let version):
@@ -55,16 +68,19 @@ final class JSONVehicleProfileStore: VehicleProfileStoring, @unchecked Sendable 
     private let directory: URL
     private let fileManager: FileManager
     private let writer: VehicleProfileFileWriting
+    private let deleter: VehicleProfileFileDeleting
     private let lock = NSLock()
 
     init(
         directory: URL? = nil,
         fileManager: FileManager = .default,
-        writer: VehicleProfileFileWriting = AtomicVehicleProfileFileWriter()
+        writer: VehicleProfileFileWriting = AtomicVehicleProfileFileWriter(),
+        deleter: VehicleProfileFileDeleting = FileSystemVehicleProfileFileDeleter()
     ) {
         self.directory = directory ?? Self.defaultDirectory(fileManager: fileManager)
         self.fileManager = fileManager
         self.writer = writer
+        self.deleter = deleter
     }
 
     func load() throws -> VehicleProfile? {
@@ -141,6 +157,22 @@ final class JSONVehicleProfileStore: VehicleProfileStoring, @unchecked Sendable 
             try writer.write(data, to: fileURL)
         } catch {
             throw VehicleProfileStoreError.writeFailed
+        }
+    }
+
+    func delete() throws {
+        lock.lock()
+        defer { lock.unlock() }
+
+        let url = fileURL
+        guard fileManager.fileExists(atPath: url.path) else {
+            return
+        }
+
+        do {
+            try deleter.delete(at: url)
+        } catch {
+            throw VehicleProfileStoreError.deleteFailed
         }
     }
 

@@ -29,6 +29,13 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
         defer { lock.unlock() }
         savedProfile = profile
     }
+
+    func delete() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        storedProfile = nil
+        savedProfile = nil
+    }
 }
 
 @MainActor
@@ -154,6 +161,35 @@ final class AppContainerTests: XCTestCase {
         if case .loaded = container.vehicleProfileViewModel.state {
             XCTFail("Read failure must not produce a loaded state")
         }
+    }
+
+    func testDeletionSurvivesRestartAsEmpty() throws {
+        defer { cleanupTemporaryDirectories() }
+        let directory = try makeTemporaryDirectory()
+        let profile = makeFullProfile()
+
+        let container = try makeContainer(
+            vehicleProfileStore: JSONVehicleProfileStore(directory: directory)
+        )
+        try container.vehicleProfileUseCase.save(profile)
+        container.vehicleProfileViewModel.loadIfNeeded()
+        XCTAssertEqual(container.vehicleProfileViewModel.state, .loaded(profile))
+
+        container.vehicleProfileViewModel.requestDeleteProfile()
+        XCTAssertTrue(container.vehicleProfileViewModel.confirmDeleteProfile())
+        XCTAssertEqual(container.vehicleProfileViewModel.state, .empty)
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: directory.appendingPathComponent(JSONVehicleProfileStore.fileName).path
+            )
+        )
+
+        let restartedContainer = try makeContainer(
+            vehicleProfileStore: JSONVehicleProfileStore(directory: directory)
+        )
+        restartedContainer.vehicleProfileViewModel.loadIfNeeded()
+
+        XCTAssertEqual(restartedContainer.vehicleProfileViewModel.state, .empty)
     }
 
     private func cleanupTemporaryDirectories() {

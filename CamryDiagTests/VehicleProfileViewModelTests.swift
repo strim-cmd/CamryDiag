@@ -8,7 +8,10 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
     private var savedProfile: VehicleProfile?
     private var loadError: Error?
     private var saveError: Error?
+    private var deleteError: Error?
     private var loadCalls = 0
+    private var deleteCalls = 0
+    private var onDelete: (@MainActor () -> Void)?
 
     func setStoredProfile(_ profile: VehicleProfile?) {
         lock.lock()
@@ -28,6 +31,18 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
         lock.unlock()
     }
 
+    func setDeleteError(_ error: Error?) {
+        lock.lock()
+        deleteError = error
+        lock.unlock()
+    }
+
+    func setOnDelete(_ action: (@MainActor () -> Void)?) {
+        lock.lock()
+        onDelete = action
+        lock.unlock()
+    }
+
     func currentSavedProfile() -> VehicleProfile? {
         lock.lock()
         defer { lock.unlock() }
@@ -38,6 +53,12 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
         lock.lock()
         defer { lock.unlock() }
         return loadCalls
+    }
+
+    func deleteCallCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return deleteCalls
     }
 
     func load() throws -> VehicleProfile? {
@@ -57,6 +78,31 @@ private final class FakeVehicleProfileStore: VehicleProfileStoring, @unchecked S
             throw saveError
         }
         savedProfile = profile
+    }
+
+    func delete() throws {
+        lock.lock()
+        deleteCalls += 1
+        let error = deleteError
+        let action = onDelete
+        lock.unlock()
+
+        if let action {
+            if #available(iOS 17.0, macOS 14.0, *) {
+                MainActor.assumeIsolated {
+                    action()
+                }
+            }
+        }
+
+        if let error {
+            throw error
+        }
+
+        lock.lock()
+        storedProfile = nil
+        savedProfile = nil
+        lock.unlock()
     }
 }
 
@@ -234,6 +280,127 @@ final class VehicleProfileViewModelTests: XCTestCase {
         XCTAssertEqual(store.loadCallCount(), 3)
         XCTAssertEqual(viewModel.state, .loaded(original))
         XCTAssertNil(viewModel.saveError)
+    }
+
+    func testDeleteRequestDoesNotChangeStateOrStorage() {
+        let store = FakeVehicleProfileStore()
+        let profile = makeProfile()
+        store.setStoredProfile(profile)
+        let viewModel = VehicleProfileViewModel(useCase: VehicleProfileUseCase(store: store))
+        viewModel.loadIfNeeded()
+
+        viewModel.requestDeleteProfile()
+
+        XCTAssertTrue(viewModel.isDeleteConfirmationPresented)
+        XCTAssertEqual(viewModel.state, .loaded(profile))
+        XCTAssertEqual(store.deleteCallCount(), 0)
+        XCTAssertEqual(try? store.load(), profile)
+        XCTAssertNil(viewModel.deleteError)
+    }
+
+    func testCancelDeleteDoesNotCallStorageOrChangeProfile() {
+        let store = FakeVehicleProfileStore()
+        let profile = makeProfile()
+        store.setStoredProfile(profile)
+        let viewModel = VehicleProfileViewModel(useCase: VehicleProfileUseCase(store: store))
+        viewModel.loadIfNeeded()
+        viewModel.requestDeleteProfile()
+
+        viewModel.cancelDeleteProfile()
+
+        XCTAssertFalse(viewModel.isDeleteConfirmationPresented)
+        XCTAssertEqual(viewModel.state, .loaded(profile))
+        XCTAssertEqual(store.deleteCallCount(), 0)
+        XCTAssertEqual(try? store.load(), profile)
+        XCTAssertNil(viewModel.deleteError)
+    }
+
+    func testConfirmedDeleteRemovesProfileAndPublishesEmpty() {
+        let store = FakeVehicleProfileStore()
+        let profile = makeProfile()
+        store.setStoredProfile(profile)
+        let viewModel = VehicleProfileViewModel(useCase: VehicleProfileUseCase(store: store))
+        viewModel.loadIfNeeded()
+        viewModel.requestDeleteProfile()
+
+        XCTAssertTrue(viewModel.confirmDeleteProfile())
+
+        XCTAssertEqual(store.deleteCallCount(), 1)
+        XCTAssertEqual(viewModel.state, .empty)
+        XCTAssertFalse(viewModel.isDeleteConfirmationPresented)
+        XCTAssertFalse(viewModel.isDeleting)
+        XCTAssertNil(viewModel.deleteError)
+        XCTAssertNil(try store.load())
+    }
+
+    func testDeleteFailurePreservesLoadedProfileAndPublishesError() throws {
+        let store = FakeVehicleProfileStore()
+        let profile = makeProfile()
+        store.setStoredProfile(profile)
+        store.setDeleteError(VehicleProfileStoreError.deleteFailed)
+        let viewModel = VehicleProfileViewModel(useCase: VehicleProfileUseCase(store: store))
+        viewModel.loadIfNeeded()
+        viewModel.requestDeleteProfile()
+
+        XCTAssertFalse(viewModel.confirmDeleteProfile())
+
+        let message = try XCTUnwrap(VehicleProfileStoreError.deleteFailed.errorDescription)
+        XCTAssertEqual(store.deleteCallCount(), 1)
+        XCTAssertEqual(viewModel.state, .loaded(profile))
+        XCTAssertEqual(viewModel.deleteError, message)
+        XCTAssertFalse(viewModel.isDeleteConfirmationPresented)
+        XCTAssertFalse(viewModel.isDeleting)
+        XCTAssertEqual(try store.load(), profile)
+    }
+
+    func testDeleteRequestIsRejectedWithoutLoadedProfile() {
+        let store = FakeVehicleProfileStore()
+        let viewModel = VehicleProfileViewModel(useCase: VehicleProfileUseCase(store: store))
+        viewModel.loadIfNeeded()
+
+        viewModel.requestDeleteProfile()
+
+        XCTAssertFalse(viewModel.isDeleteConfirmationPresented)
+        XCTAssertFalse(viewModel.confirmDeleteProfile())
+        XCTAssertEqual(store.deleteCallCount(), 0)
+        XCTAssertEqual(viewModel.state, .empty)
+    }
+
+    func testDeleteIsRejectedWithoutConfirmation() {
+        let store = FakeVehicleProfileStore()
+        let profile = makeProfile()
+        store.setStoredProfile(profile)
+        let viewModel = VehicleProfileViewModel(useCase: VehicleProfileUseCase(store: store))
+        viewModel.loadIfNeeded()
+
+        XCTAssertFalse(viewModel.confirmDeleteProfile())
+
+        XCTAssertEqual(store.deleteCallCount(), 0)
+        XCTAssertEqual(viewModel.state, .loaded(profile))
+        XCTAssertEqual(try? store.load(), profile)
+        XCTAssertNil(viewModel.deleteError)
+    }
+
+    func testRepeatedDeleteDuringOperationIsIgnored() {
+        let store = FakeVehicleProfileStore()
+        let profile = makeProfile()
+        store.setStoredProfile(profile)
+        let viewModel = VehicleProfileViewModel(useCase: VehicleProfileUseCase(store: store))
+        viewModel.loadIfNeeded()
+        viewModel.requestDeleteProfile()
+
+        var repeatedResult: Bool?
+        var deletingDuringOperation: Bool?
+        store.setOnDelete {
+            deletingDuringOperation = viewModel.isDeleting
+            repeatedResult = viewModel.confirmDeleteProfile()
+        }
+
+        XCTAssertTrue(viewModel.confirmDeleteProfile())
+        XCTAssertEqual(deletingDuringOperation, true)
+        XCTAssertEqual(repeatedResult, false)
+        XCTAssertEqual(store.deleteCallCount(), 1)
+        XCTAssertEqual(viewModel.state, .empty)
     }
 
     private func makeProfile(

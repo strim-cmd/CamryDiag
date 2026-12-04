@@ -30,6 +30,19 @@ struct ContentView: View {
             .sheet(isPresented: $profileViewModel.isEditorPresented) {
                 VehicleProfileEditorView(profileViewModel: profileViewModel)
             }
+            .alert(
+                "Удалить автомобиль?",
+                isPresented: $profileViewModel.isDeleteConfirmationPresented
+            ) {
+                Button("Отмена", role: .cancel) {
+                    profileViewModel.cancelDeleteProfile()
+                }
+                Button("Удалить", role: .destructive) {
+                    profileViewModel.confirmDeleteProfile()
+                }
+            } message: {
+                Text("Профиль автомобиля будет удалён без возможности восстановления.")
+            }
         }
     }
 
@@ -58,10 +71,25 @@ struct ContentView: View {
                 Text("\(profile.modelYear) • \(String(format: "%.1f", profile.displacementLiters)) л • \(profile.engineCode)")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Button("Редактировать") {
-                    profileViewModel.presentEditEditor()
+                HStack(spacing: 8) {
+                    Button("Редактировать") {
+                        profileViewModel.presentEditEditor()
+                    }
+                    .buttonStyle(.bordered)
+                    Button(
+                        profileViewModel.isDeleting ? "Удаление…" : "Удалить автомобиль",
+                        role: .destructive
+                    ) {
+                        profileViewModel.requestDeleteProfile()
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.bordered)
+                .disabled(profileViewModel.isDeleting)
+                if let deleteError = profileViewModel.deleteError {
+                    Label(deleteError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
             case .failed(let message):
                 Text("Не удалось загрузить профиль").font(.headline)
                 Text(message)
