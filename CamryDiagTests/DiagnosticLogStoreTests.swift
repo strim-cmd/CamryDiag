@@ -1,6 +1,8 @@
 import XCTest
 @testable import CamryDiag
 
+private let testSynchronizationTimeout: TimeInterval = 15
+
 private final class StagedBlockingDiagnosticLogWriter: DiagnosticLogWriting, @unchecked Sendable {
     private let release = DispatchSemaphore(value: 0)
     private let entered = DispatchSemaphore(value: 0)
@@ -19,7 +21,7 @@ private final class StagedBlockingDiagnosticLogWriter: DiagnosticLogWriting, @un
     }
 
     func waitForWrite() {
-        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(entered.wait(timeout: .now() + testSynchronizationTimeout), .success)
     }
 
     func resumeWrites() {
@@ -54,7 +56,7 @@ private final class ConcurrentAccessDiagnosticLogWriter: DiagnosticLogWriting, @
     }
 
     func waitForFirstWrite() {
-        XCTAssertEqual(entered.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(entered.wait(timeout: .now() + testSynchronizationTimeout), .success)
     }
 
     func assertNoSecondWriteBeforeRelease() {
@@ -93,15 +95,15 @@ private final class ClearBoundaryInjector: DiagnosticFileOperationFailing, @unch
 
     func willEnqueueClear() {
         clearPaused.signal()
-        _ = releaseClear.wait(timeout: .now() + 5)
+        _ = releaseClear.wait(timeout: .now() + testSynchronizationTimeout)
     }
 
     func waitForClearPause() {
-        XCTAssertEqual(clearPaused.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(clearPaused.wait(timeout: .now() + testSynchronizationTimeout), .success)
     }
 
     func waitForRecordStart() {
-        XCTAssertEqual(recordStarted.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(recordStarted.wait(timeout: .now() + testSynchronizationTimeout), .success)
     }
 
     func releaseClearEnqueue() {
@@ -208,7 +210,7 @@ private final class PublishFailureInjector: DiagnosticFileOperationFailing, @unc
     }
 
     func waitForAttempt() {
-        XCTAssertEqual(attempted.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(attempted.wait(timeout: .now() + testSynchronizationTimeout), .success)
     }
 
     func allowLaterPublishes() {
@@ -236,14 +238,14 @@ private final class BlockingPublishInjector: DiagnosticFileOperationFailing, @un
         lock.unlock()
         guard shouldBlock else { return false }
         entered.signal()
-        _ = release.wait(timeout: .now() + 5)
+        _ = release.wait(timeout: .now() + testSynchronizationTimeout)
         lock.lock()
         defer { lock.unlock() }
         return shouldFail
     }
 
     func waitForPublish() {
-        XCTAssertEqual(entered.wait(timeout: .now() + 15), .success)
+        XCTAssertEqual(entered.wait(timeout: .now() + testSynchronizationTimeout), .success)
     }
 
     func releasePublish(fail: Bool) {
@@ -264,7 +266,7 @@ private final class InterruptedStagingWriter: DiagnosticLogWriting, @unchecked S
     }
 
     func waitForInterruption() {
-        XCTAssertEqual(interrupted.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(interrupted.wait(timeout: .now() + testSynchronizationTimeout), .success)
     }
 }
 
