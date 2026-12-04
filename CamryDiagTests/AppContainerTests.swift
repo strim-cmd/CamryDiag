@@ -70,6 +70,92 @@ final class AppContainerTests: XCTestCase {
         XCTAssertEqual(container.vehicleProfileViewModel.state, .loaded(profile))
     }
 
+    func testSavedProfileSurvivesNewContainerAndStoreInstance() throws {
+        defer { cleanupTemporaryDirectories() }
+        let directory = try makeTemporaryDirectory()
+        let profile = makeFullProfile()
+
+        do {
+            let container = try makeContainer(
+                vehicleProfileStore: JSONVehicleProfileStore(directory: directory)
+            )
+            try container.vehicleProfileUseCase.save(profile)
+        }
+
+        let restartedContainer = try makeContainer(
+            vehicleProfileStore: JSONVehicleProfileStore(directory: directory)
+        )
+        restartedContainer.vehicleProfileViewModel.loadIfNeeded()
+
+        XCTAssertEqual(restartedContainer.vehicleProfileViewModel.state, .loaded(profile))
+        guard case .loaded(let restored) = restartedContainer.vehicleProfileViewModel.state else {
+            return XCTFail("Expected loaded profile after restart")
+        }
+        XCTAssertEqual(restored.displayName, profile.displayName)
+        XCTAssertEqual(restored.make, profile.make)
+        XCTAssertEqual(restored.model, profile.model)
+        XCTAssertEqual(restored.generation, profile.generation)
+        XCTAssertEqual(restored.modelYear, profile.modelYear)
+        XCTAssertEqual(restored.engineCode, profile.engineCode)
+        XCTAssertEqual(restored.displacementLiters, profile.displacementLiters)
+        XCTAssertEqual(restored.market, profile.market)
+        XCTAssertEqual(restored.trim, profile.trim)
+        XCTAssertEqual(restored.vin, profile.vin)
+        XCTAssertEqual(restored.source, profile.source)
+        XCTAssertEqual(restored.updatedAt, profile.updatedAt)
+    }
+
+    func testNewContainerWithMissingProfileLoadsEmpty() throws {
+        defer { cleanupTemporaryDirectories() }
+        let directory = try makeTemporaryDirectory()
+        let container = try makeContainer(
+            vehicleProfileStore: JSONVehicleProfileStore(directory: directory)
+        )
+
+        container.vehicleProfileViewModel.loadIfNeeded()
+
+        XCTAssertEqual(container.vehicleProfileViewModel.state, .empty)
+    }
+
+    func testNewContainerWithCorruptedJSONLoadsFailedNotLoaded() throws {
+        defer { cleanupTemporaryDirectories() }
+        let directory = try makeTemporaryDirectory()
+        let fileURL = directory.appendingPathComponent(JSONVehicleProfileStore.fileName)
+        try Data("{not-valid-json".utf8).write(to: fileURL)
+        let container = try makeContainer(
+            vehicleProfileStore: JSONVehicleProfileStore(directory: directory)
+        )
+
+        container.vehicleProfileViewModel.loadIfNeeded()
+
+        let message = try XCTUnwrap(VehicleProfileStoreError.corruptedData.errorDescription)
+        XCTAssertEqual(container.vehicleProfileViewModel.state, .failed(message))
+        if case .loaded = container.vehicleProfileViewModel.state {
+            XCTFail("Corrupted storage must not produce a loaded state")
+        }
+    }
+
+    func testNewContainerWithReadFailureLoadsFailedNotLoaded() throws {
+        defer { cleanupTemporaryDirectories() }
+        let directory = try makeTemporaryDirectory()
+        let fileURL = directory.appendingPathComponent(JSONVehicleProfileStore.fileName)
+        try FileManager.default.createDirectory(
+            at: fileURL,
+            withIntermediateDirectories: true
+        )
+        let container = try makeContainer(
+            vehicleProfileStore: JSONVehicleProfileStore(directory: directory)
+        )
+
+        container.vehicleProfileViewModel.loadIfNeeded()
+
+        let message = try XCTUnwrap(VehicleProfileStoreError.readFailed.errorDescription)
+        XCTAssertEqual(container.vehicleProfileViewModel.state, .failed(message))
+        if case .loaded = container.vehicleProfileViewModel.state {
+            XCTFail("Read failure must not produce a loaded state")
+        }
+    }
+
     private func cleanupTemporaryDirectories() {
         for directory in temporaryDirectories {
             try? FileManager.default.removeItem(at: directory)
@@ -98,6 +184,23 @@ final class AppContainerTests: XCTestCase {
         )
         temporaryDirectories.append(url)
         return url
+    }
+
+    private func makeFullProfile() -> VehicleProfile {
+        VehicleProfile(
+            displayName: "Toyota Camry XV50 2.0",
+            make: "Toyota",
+            model: "Camry",
+            generation: "XV50",
+            modelYear: 2013,
+            engineCode: "1AZ-FE",
+            displacementLiters: 2.0,
+            market: "Europe",
+            trim: "Comfort",
+            vin: "JTNBE46K073012345",
+            source: .adapterRead,
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_123)
+        )
     }
 
     private func makeProfile() -> VehicleProfile {

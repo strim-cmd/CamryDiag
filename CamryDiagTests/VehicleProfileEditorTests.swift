@@ -430,6 +430,56 @@ final class VehicleProfileEditorTests: XCTestCase {
         XCTAssertNil(viewModel.saveError)
     }
 
+    func testCreateRetryUsesLatestDraftAfterStorageError() {
+        let (viewModel, store) = makeEmptyViewModel()
+        store.setSaveError(VehicleProfileStoreError.writeFailed)
+
+        viewModel.presentCreateEditor()
+        viewModel.editorDraft = makeValidDraft()
+
+        XCTAssertFalse(viewModel.saveEditorDraft())
+
+        viewModel.editorDraft.displayName = "Toyota Camry XV50 2.0"
+        viewModel.editorDraft.market = "Europe"
+        store.setSaveError(nil)
+
+        XCTAssertTrue(viewModel.saveEditorDraft())
+        XCTAssertEqual(viewModel.state, .loaded(makeExpectedProfile(
+            displayName: "Toyota Camry XV50 2.0",
+            market: "Europe"
+        )))
+        XCTAssertEqual(store.currentSavedProfile()?.displayName, "Toyota Camry XV50 2.0")
+        XCTAssertEqual(store.currentSavedProfile()?.market, "Europe")
+        XCTAssertEqual(store.saveCallCount(), 2)
+        XCTAssertNil(viewModel.saveError)
+    }
+
+    func testEditRetryUsesLatestDraftAfterStorageError() {
+        let originalProfile = makeExpectedProfile(updatedAt: originalDate)
+        let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)
+        store.setSaveError(VehicleProfileStoreError.writeFailed)
+
+        viewModel.presentEditEditor()
+        viewModel.editorDraft.displayName = "Первая попытка"
+        XCTAssertFalse(viewModel.saveEditorDraft())
+
+        viewModel.editorDraft.displayName = "Toyota Camry XV50 2.0"
+        viewModel.editorDraft.market = "Europe"
+        store.setSaveError(nil)
+
+        XCTAssertTrue(viewModel.saveEditorDraft())
+        XCTAssertEqual(store.saveCallCount(), 2)
+        XCTAssertEqual(store.currentSavedProfile()?.displayName, "Toyota Camry XV50 2.0")
+        XCTAssertEqual(store.currentSavedProfile()?.market, "Europe")
+        XCTAssertEqual(store.currentSavedProfile()?.updatedAt, fixedDate)
+        XCTAssertEqual(viewModel.state, .loaded(makeExpectedProfile(
+            displayName: "Toyota Camry XV50 2.0",
+            market: "Europe"
+        )))
+        XCTAssertFalse(viewModel.isEditorPresented)
+        XCTAssertNil(viewModel.saveError)
+    }
+
     func testCancelEditDoesNotSaveOrChangeProfile() {
         let originalProfile = makeExpectedProfile(updatedAt: originalDate)
         let (viewModel, store) = makeLoadedViewModel(profile: originalProfile)

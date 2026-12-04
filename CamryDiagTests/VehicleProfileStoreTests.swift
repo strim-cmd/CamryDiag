@@ -132,6 +132,42 @@ final class VehicleProfileStoreTests: XCTestCase {
         XCTAssertEqual(reloaded, profile)
     }
 
+    func testFailedSavePreservesExistingFileAndProfile() throws {
+        let directory = try makeDirectory()
+        let original = makeProfile()
+        let store = JSONVehicleProfileStore(directory: directory)
+        try store.save(original)
+        let originalData = try Data(contentsOf: fileURL(in: directory))
+
+        let failingStore = JSONVehicleProfileStore(
+            directory: directory,
+            writer: FailingVehicleProfileWriter()
+        )
+        let replacement = makeProfile(displayName: "Replacement")
+
+        XCTAssertThrowsError(try failingStore.save(replacement)) { error in
+            XCTAssertEqual(error as? VehicleProfileStoreError, .writeFailed)
+        }
+
+        XCTAssertEqual(try Data(contentsOf: fileURL(in: directory)), originalData)
+        let reloadedProfile = try JSONVehicleProfileStore(directory: directory).load()
+        let reloaded = try XCTUnwrap(reloadedProfile)
+        XCTAssertEqual(reloaded, original)
+    }
+
+    func testReadFailureIsReported() throws {
+        let directory = try makeDirectory()
+        try FileManager.default.createDirectory(
+            at: fileURL(in: directory),
+            withIntermediateDirectories: true
+        )
+        let store = JSONVehicleProfileStore(directory: directory)
+
+        XCTAssertThrowsError(try store.load()) { error in
+            XCTAssertEqual(error as? VehicleProfileStoreError, .readFailed)
+        }
+    }
+
     private func makeDirectory() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(
@@ -151,12 +187,13 @@ final class VehicleProfileStoreTests: XCTestCase {
     }
 
     private func makeProfile(
+        displayName: String = "Toyota Camry XV50",
         market: String? = nil,
         trim: String? = nil,
         vin: String? = nil
     ) -> VehicleProfile {
         VehicleProfile(
-            displayName: "Toyota Camry XV50",
+            displayName: displayName,
             make: "Toyota",
             model: "Camry",
             generation: "XV50",
