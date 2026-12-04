@@ -66,13 +66,13 @@ final class VehicleProfileViewModel: ObservableObject {
 
     @discardableResult
     func saveEditorDraft() -> Bool {
-        guard isEditorPresented, let editorMode else { return false }
+        guard isEditorPresented, let mode = editorMode else { return false }
 
         editorFieldErrors = [:]
         saveError = nil
 
         let sourceOverride: VehicleProfileSource?
-        switch editorMode {
+        switch mode {
         case .create:
             guard case .empty = state else { return false }
             sourceOverride = nil
