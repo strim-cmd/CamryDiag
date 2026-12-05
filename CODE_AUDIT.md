@@ -162,3 +162,83 @@ Local storage for vehicle profile, diagnostic sessions and DTC history is in the
 ## Decision
 
 Treat the current branch as an initial source prototype only. Do not claim it is buildable, reliable or compatible with the user's exact vehicle until the listed fixes and validation steps are completed.
+
+## Stage 3.1 addendum — build infrastructure, tests and concurrency audit
+
+Scope: source after the Stage 3 layer refactor plus Stage 3.1 additions. Review type: static source inspection only. No Xcode, compiler, simulator, iPhone, ELM327 adapter or vehicle was available. Nothing in this addendum claims that the project builds or that tests pass.
+
+### Build and test configuration
+
+- `project.yml` is the source of truth for the generated Xcode project. It defines the `CamryDiag` application target, an explicit `CamryDiag` scheme and the `CamryDiagTests` unit-test target.
+- `CamryDiag/Info.plist` includes `NSLocalNetworkUsageDescription` and `NSAllowsLocalNetworking`.
+- Bundle identifier and development team are intentionally not stored in the repository. `CAMRYDIAG_BUNDLE_IDENTIFIER` and `CAMRYDIAG_DEVELOPMENT_TEAM` must be supplied locally.
+- `CODE_SIGNING_ALLOWED` defaults to `NO` so simulator tests can be configured without credentials. Device installation requires an explicit local override.
+- `ENABLE_TESTABILITY` is enabled so tests can use `@testable import CamryDiag`.
+- `Core/OBD/OBDParserFixtures.swift` is excluded from the app target and compiled into the test target with `@testable import CamryDiag`. Fixture provenance is not claimed as a real vehicle capture; these are explicit response fixtures for deterministic parsing tests.
+- No new vehicle-specific PID or ECU capability was introduced.
+
+### Command queue limit
+
+- `ELM327Client.maxQueuedCommands` is `8`.
+- `ELM327Client.canEnqueue(queuedCount:)` rejects a new command when eight commands are already waiting.
+- Overflow resumes with `ELMError.queueFull`, which `DiagnosticsUseCase` maps to `DiagnosticFailure.busy`.
+- `processBufferedResponsesLocked()` now defers `startNextCommandLocked()` until buffer mutation is complete, avoiding re-entrant mutation of `receiveBuffers`.
+- The limit is an implementation safeguard for basic ELM327 adapters. It is not a claim about adapter, ECU or vehicle capability.
+
+### Endpoint and command safety
+
+- `ELMEndpointValidator.isAllowed(host:)` accepts only loopback, link-local, RFC1918 IPv4, unique-local/link-local IPv6 and `.local` hostnames. Public hosts are rejected before `NWConnection` is created.
+- `NSAllowsLocalNetworking` is present for local network privacy behavior; it is not treated as a network scope restriction for Network.framework.
+- `ELM327Client.send(_:)` now accepts only the configured OBD commands and fixed read-only AT initialization/info commands. Mode 04 and other unsupported commands are rejected with `ELMError.invalidCommand`.
+- The UI no longer ships concrete adapter IP/port defaults.
+
+### Sendable/concurrency audit
+
+- `ELMTransport` now requires `Sendable`. Transport event enums are explicitly `Sendable`, and their callbacks are `@Sendable`.
+- `ELMError`, `OBDParseError`, `DiagnosticFailure`, `DiagnosticConnectionState`, `DiagnosticCode`, `LiveDataSnapshot`, `DTCReadState`, `DiagnosticLog`, `LiveDataResult`, `DTCResult`, `OBDCommand`, `ELMFrameClassification`, `ELMExtractedFrame` and fixture data types are explicitly `Sendable`.
+- `ELM327Client` remains `@unchecked Sendable`: mutable command/connection state is confined to its serial `queue`, while `@Published` properties are written through `DispatchQueue.main`. This is a static invariant, not a compiler-verified actor guarantee.
+- `ELMDiagnosticSession` and `DiagnosticsUseCase` remain `@unchecked Sendable` because they wrap immutable `Sendable` dependencies.
+- `DiagnosticsViewModel` and `AppContainer` are `@MainActor`; UI state is main-actor isolated.
+- Test doubles are `@unchecked Sendable` and guard mutable state with `NSLock`.
+- `withTaskCancellationHandler` closures use `guard let self` before scheduling work on the client queue, avoiding optional-`self` capture ambiguity.
+- Known limitation: `SWIFT_STRICT_CONCURRENCY` is set to `minimal`. A future Swift 6 / strict-concurrency cleanup should re-check `connectionStatePublisher`, `Publishers.CombineLatest($isConnected, $status)` and `NWELMTransport.connection`.
+
+### Deferred scope after review
+
+- DTC read failure/unsupported state is not expanded beyond the Stage 3 `.notRead` / `.empty` / `.codes` model. Adding explicit failed/unsupported states changes Domain and UI behavior and is deferred to a scoped follow-up, not silently introduced into Stage 3.1.
+- Client-level lifecycle coverage beyond queue overflow, serialization, endpoint and command validation remains limited; timeouts, reconnect and unsolicited-frame integration tests are follow-up work.
+- Timing-based waits remain in two queue tests because Xcode/Swift could not be used to replace them with more deterministic hooks in this environment.
+
+### Validation status
+
+| Check | Status |
+|---|---|
+| XcodeGen project source written | Passed |
+| XCTest source files written | Passed |
+| `project.yml` YAML parse | Passed via Python `yaml.safe_load` |
+| `Info.plist` XML parse | Passed via Python `plistlib.loads` |
+| `git diff --check` | Passed; LF/CRLF warnings only for `CamryDiagApp.swift` and `README.md` |
+| `xcodegen generate` | Not run — XcodeGen unavailable in this environment |
+| Swift build | Not run — Swift/Xcode unavailable in this environment |
+| XCTest execution | Not run — Xcode unavailable in this environment |
+| Simulator / iPhone / ELM327 / Camry | Not tested |
+
+## Stage 3.2 addendum — CI verification and closeout (26.11.2026)
+
+Scope: verification of the published commit `fa0d643a7d23cba74c001349b58482c4e9caa75e` in GitHub Actions run `45872011030` (`https://github.com/strim-cmd/CamryDiag/actions/runs/45872011030`, job `140089545277`). This addendum does not rewrite the initial static review or the Stage 3.1 addendum.
+
+Confirmed from CI artifacts and GitHub API:
+- `Build application for iOS Simulator`: PASS; `xcodebuild-build.log:848` contains `** BUILD SUCCEEDED **`; no compile errors found in uploaded logs.
+- Bundle metadata: confirmed indirectly. `ProcessInfoPlistFile` processed `CamryDiag/Info.plist` into `CamryDiag.app/Info.plist` with build-setting expansion (`xctest.log:53-55`); AppIntents processors received resolved `--bundle-identifier` and `--binary-file` arguments (`xctest.log:165`, `:175`); `CamryDiag.app/CamryDiag` was linked and used (`xctest.log:154-156`, `:165`, `:171`); simulator installation succeeded with no `MissingBundleID` or `MissingBundleExecutable`.
+- Caveat: the raw final `.app/Info.plist` was not uploaded as an artifact. This is not a direct `plutil`-style dump of the built file.
+- Simulator installation: PASS; app launched and tests ran.
+- XCTest: PASS; `xctest.log:260` reports `Executed 25 tests, with 0 failures (0 unexpected)`; `xctest.log:270` reports `** TEST SUCCEEDED **`; 25 executed, 25 passed, 0 failed; skipped count was not separately reported in the text logs.
+- Suite results: `OBDParserFixtureTests` 6/6, `ELMProtocolTests` 3/3, `ELM327ClientQueueTests` 5/5, `ELMEndpointValidatorTests` 3/3, `DiagnosticsUseCaseTests` 6/6, `DomainStateTests` 2/2.
+
+Remaining warnings recorded as backlog, not fixed by Stage 3.2:
+- Swift 6 concurrency warnings in `CamryDiagTests/FakeDiagnosticSession.swift:66,69,74,76,80,82,87,90`, duplicated for both architectures in `xcodebuild-build.log`.
+- `Metadata extraction skipped. No AppIntents.framework dependency found.` in `xcodebuild-build.log:792,826` and `xctest.log:167,177`.
+- Node.js 20 deprecation warning plus `DEP0040` and `DEP0169` during artifact upload.
+- XcodeGen version pinning: completed outside Stage 3.2; CI now pins `2.49.0` by release URL and SHA256.
+
+Decision at that time: STAGE 3.2 — GO / COMPLETED. No physical iPhone, Wi-Fi ELM327 or Camry claim is made. Later Stage 4.x and Stage 5.0 work is described in `PROJECT_CONTEXT.md`.

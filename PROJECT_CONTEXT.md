@@ -1,137 +1,120 @@
-# CamryDiag — Project Context / Handoff
+# CamryDiag — Project Context
 
-Purpose: transfer the relevant decisions from the ChatGPT planning conversation into OpenCode. Read this before changing code.
+Stable project context and technical decisions. Read this only when a task needs
+architecture, OBD/ELM327 protocol or safety decisions.
 
-## Project goal
-Build a personal-use native iPhone OBD-II diagnostic app for:
-- Vehicle: Toyota Camry, model year 2013, 2.0 L.
-- Adapter: Wi-Fi ELM327.
-- Platform: iPhone / iOS.
-- Working name: CamryDiag (provisional).
-- Not a commercial product. No accounts, ads, subscriptions or mandatory cloud service.
-- Core diagnostics should work offline.
+- Current state: `DEVELOPMENT_STATE.md`
+- Superseded status and stage evidence: `docs/history/STATUS_LOG.md`
+- Static audit: `CODE_AUDIT.md`
+- Logging design: `CamryDiag/Documentation/DiagnosticLogging.md`
+
+## Vehicle and adapter
+- Vehicle identity (user-confirmed 2026-12-02): Toyota Camry XV50, model year 2013, 1AZ-FE 2.0 L.
+- Still unknown: market/trim, VIN, ECU calibration/variant; adapter make/model/firmware; adapter IP address and TCP port. Never infer these.
+- Adapter: Wi-Fi ELM327 exposed over TCP. Addresses and ports are not standardized.
+- Platform: native iPhone / iOS.
+
+## Product goal
+- Personal-use native iPhone OBD-II diagnostic app for the vehicle above.
+- Working name: CamryDiag (provisional). Not commercial; no accounts, ads, subscriptions or mandatory cloud service.
+- Core diagnostics must work offline. Optional AI explanations later must not be required for scanning.
 - Do not operate the app while driving.
 
-Unknown vehicle details: exact engine code, market/trim, VIN/ECU variant. Unknown adapter details: manufacturer, firmware, IP and TCP port. Never guess these.
+## Safety and read-only boundaries
+- Begin with read-only commands and keep read-only behavior the default.
+- In scope for reading: Mode 01 live data, Mode 02 freeze frame, Mode 03 stored DTCs, Mode 07 pending DTCs, Mode 0A permanent DTCs, Mode 09 vehicle information where supported.
+- Mode 04 clear/reset only after explicit user confirmation and after saving the pre-clear report. It may erase DTC/freeze-frame data and reset readiness monitors.
+- No ECU writes, actuator tests, adaptations, coding or module resets without explicit authorization for that exact operation.
+- Generic OBD-II does not guarantee access to ABS, SRS, transmission/TCM, body or other non-powertrain modules.
+- Unsupported, unavailable, malformed and timed-out values must be distinct from numeric zero.
+- Do not provide instructions that bypass vehicle safety or emissions controls.
 
 ## Agreed technical direction
-- Swift + SwiftUI.
-- Apple Network framework (NWConnection) for TCP to the Wi-Fi ELM327.
-- Configurable adapter IP/host and TCP port; defaults vary by adapter.
-- Local storage for vehicle profile, diagnostic sessions and DTC history.
-- Optional AI explanations later; core scanner must not depend on AI or internet.
-- iPhone does not support classic Bluetooth SPP commonly used by many ELM327 Bluetooth adapters; Wi-Fi was selected.
-- Handle iOS Local Network permission.
+- Swift + SwiftUI; Apple Network framework (`NWConnection`) for TCP to the Wi-Fi ELM327.
+- Configurable adapter host and TCP port; no hard-coded defaults.
+- Local storage for vehicle profile, diagnostic sessions, DTC history and structured logs.
+- Handle the iOS Local Network privacy permission.
+- iPhone does not commonly support classic Bluetooth SPP ELM327 adapters; Wi-Fi was selected.
 
-## Proposed MVP
-1. Connect/disconnect to configurable ELM327 TCP endpoint.
-2. Initialize and identify adapter; display connection status and errors.
-3. Read standard OBD-II data:
-   - Mode 01: current powertrain live data.
-   - Mode 03: stored DTCs.
-   - Mode 07: pending DTCs.
-   - Mode 0A: permanent DTCs, if supported.
-   - Mode 09: vehicle information, where supported.
-   - Consider Mode 02 freeze-frame in MVP/next increment.
-   - Mode 04 clear/reset only after explicit confirmation and saving the pre-clear report.
-4. Initial PIDs: 010C RPM, 0105 coolant temperature, 010D speed, 0142 control-module voltage if supported.
-5. Query supported-PID bitmaps. Unsupported must be shown as unavailable, never as zero.
-6. UI: vehicle/connection overview, live dashboard, DTC list, live data/graphs, history, adapter settings.
+## MVP scope
+1. Connect and disconnect to a configurable ELM327 TCP endpoint.
+2. Initialize and identify the adapter; show connection status and errors.
+3. Read standard OBD-II data: Mode 01, Mode 03, Mode 07, Mode 0A, Mode 09 where supported; Mode 02 freeze frame.
+4. Initial PIDs: `010C` RPM, `0105` coolant temperature, `010D` speed, `0142` control-module voltage if supported.
+5. Query supported-PID bitmaps; never render unsupported values as zero.
+6. UI: connection/vehicle overview, live dashboard, DTC list, live data/graphs, history, adapter settings.
+7. Mode 04 only under the safety rule above.
 
-ABS, SRS, transmission, body modules and Toyota enhanced diagnostics are out of generic OBD-II MVP. Access requires separate vehicle/ECU-specific research and validation. Standard OBD-II does not guarantee access to those modules.
+## Implemented architecture (current)
+- Single iOS app target generated by XcodeGen from `project.yml`; XCTest target `CamryDiagTests`.
+- `Scripts/check_dependency_direction.py` gates forbidden layer imports. It detects imports, not type-level coupling.
+- Layers:
+  - `Core/Transport` — TCP transport abstraction.
+  - `Core/ELM327` — client, initialization, frames and response framing.
+  - `Core/OBD` — commands, PID ranges/metadata, live-data and freeze-frame decoders, DTC parser, fixtures.
+  - `Domain` — diagnostic, freeze-frame, DTC, report and log models/events.
+  - `Application` — use cases, session, report builder, PID support cache, logging protocol.
+  - `Persistence` — JSONL diagnostic log store with rotation, retention and repair; versioned JSON vehicle-profile store.
+  - `Presentation` — SwiftUI views, view models and report formatter.
+  - `App` — `AppContainer` composition root and `CamryDiagApp` root view.
+- All layers compile into one target; do not assume module isolation.
+- Vehicle profile lifecycle is presentation-owned: `VehicleProfileViewModel` loads, reloads and saves through `VehicleProfileUseCase`; it exposes `loading`/`empty`/`loaded`/`failed` and does not auto-create a profile. Profile data is not used for OBD identity detection, PID discovery, reports or logging; VIN is not displayed. The saved profile can be deleted from the loaded card only after a destructive confirmation; success returns to the empty state, while failure preserves the loaded profile.
+- Vehicle creation starts from the empty state and editing starts from the loaded card: `ContentView` presents a sheet with `VehicleProfileEditorView`; the editor keeps form values, maps `VehicleProfileDraft` validation errors to fields, and saves through the existing `VehicleProfileViewModel` and use case. Create and edit guards keep separate editor modes, so the create flow cannot overwrite an existing profile. Editing preserves the original `source`, updates `updatedAt` via the injected clock, keeps the sheet/draft on failure, and rejects a stale save after reload. Stage 5.3.5.3 is ACCEPTED at commit `d6a21ad7c1ac07e6e4130bb8a68b7b09e7557219`, verified by CI run `47272562787`; Domain and Persistence contracts are unchanged. Stage 5.3.5.4 is ACCEPTED at commit `2ab6ae3ffe11d63e349839a1f6d3315fb037b6d3`, verified by CI run `47276687817`; it adds persistence and retry coverage only, with no production-source changes. Stage 5.3.5.5 is ACCEPTED at commit `163c31234cc91b1f2b8ed328e4e9e85df952d70e`, verified by CI run `47281334314`; it adds confirmed single-profile deletion through the Application and Persistence contracts, with idempotent missing-file deletion and typed failure handling. Domain, OBD/ELM327 behavior and reporting are unchanged.
 
-## Architecture proposal (not ratified)
-Separate layers for:
-- SwiftUI presentation
-- TCP transport
-- ELM327 session/protocol
-- OBD-II command catalogue
-- Response framing/parser
-- Supported PID discovery
-- DTC decoding/database
-- Vehicle profile
-- Local history
-- Tests with captured ELM/ECU response fixtures
+## Implemented read-only OBD support
+- Mode 01 PIDs `010C`, `0105`, `010D`; generic supported-PID bitmap discovery `0100`–`01E0`.
+- Mode 03 stored DTCs; Mode 02 freeze frame for frame numbers `00`–`FF`, with Mode 02 PIDs `05`, `0C`, `0D` and conservative DTC association via Mode 02 PID `02`.
+- Modes 07/0A and Mode 09 vehicle information are in scope but are not confirmed as implemented/verified here.
+- Per-PID support and read state are separate: `supported`/`unsupported`/`unknown` and `notRead`/`success`/`unavailable`/`failed`; no live value is used as a fallback.
+- ECU source is unknown because response headers are disabled (`ATH0`). Do not attribute values to a specific ECU.
+- Structured local diagnostic logging exists (Stage 5.0): versioned events, JSONL persistence, rotation/retention/repair, sanitization, viewer and export.
 
-Earlier folder sketch: App, Core (ELM327Client, commands, parser, connection manager), Models (Vehicle, DiagnosticCode, LiveParameter), Features (Dashboard, Diagnostics, LiveData, Settings), Resources (DTC database). Architect should review before implementation.
+## ELM327 / OBD protocol requirements
+- Treat ELM327 as a serial-command interpreter over TCP; TCP packet boundaries are not ELM response boundaries.
+- Serialize commands for basic adapters.
+- Accumulate fragmented TCP data until the `>` prompt or a defined timeout/error.
+- Handle command echo, line endings, optional headers/spaces, multi-line responses and multiple ECU responses.
+- Recognize `NO DATA`, `?`, `UNABLE TO CONNECT`, `CAN ERROR`, `BUS INIT: ERROR`, `STOPPED`, `SEARCHING...` and timeouts.
+- Make timeouts, retries and polling intervals explicit and configurable.
+- Verify adapter identity/protocol from responses; do not trust a marketing label such as "ELM327 v2.1".
+- Preserve raw response bytes alongside parsed values for diagnostics and fixtures.
+- Validate response service/PID bytes and DTC length/zero-padding before decoding.
+- Preserve freeze-frame and readiness information before any clear/reset.
 
-## Previously generated starter code — unverified
-A CamryDiag_Starter.zip was prepared in the prior ChatGPT conversation, containing a minimal SwiftUI screen, ELM327 TCP client and basic OBD parser. Its presence in this repository is not confirmed. Locate it if available; otherwise ask the user to provide it. Do not assume it compiles or works.
+## Verified vs unverified facts
+- Verified standard behavior: OBD-II service/PID semantics and generic-module limitations above; ELM327 serial framing requirements.
+- Verified by project tests/CI: parsers, framing, initialization, DTC, freeze-frame, logging and vehicle-profile lifecycle behavior. Stage 5.3.4 is ACCEPTED at `763223ea59a3c25389e7961607d9b43ac2a0e956`, verified by GitHub Actions run `47046519629` with 354 XCTest across 28 suites and an unsigned iPhone IPA. Stage 5.3.5.1 is ACCEPTED at implementation commit `e13a9a3ed4000fe312b60a64832dc3c8de63e476`, verified by run `47064694881` with 375/375 XCTest across 29 suites (0 failures, 0 skipped), `VehicleProfileDraftTests` 21/21, iOS build SUCCESS, and an unsigned iPhone IPA validated as a ZIP. The IPA is not signed or installable; a docs-only acceptance follow-up is separate from the implementation commit. Stage 5.3.5.2 is ACCEPTED at commit `0d5c5a0ecccdd952e4edccf77a996fb5707c771e`, verified by run `47179935485` with 392/392 XCTest across 30 suites, `VehicleProfileEditorTests` 17/17, iOS Simulator build SUCCESS, and unsigned IPA build SUCCESS. The IPA is unsigned and not installable. Stage 5.3.5.3 is ACCEPTED at commit `d6a21ad7c1ac07e6e4130bb8a68b7b09e7557219`, verified by run `47272562787` with 403/403 XCTest across 30 suites, `VehicleProfileEditorTests` 28/28, iOS Simulator build SUCCESS, and unsigned IPA build SUCCESS. The IPA is unsigned and not installable. Stage 5.3.5.4 is ACCEPTED at commit `2ab6ae3ffe11d63e349839a1f6d3315fb037b6d3`, verified by run `47276687817` with 411/411 XCTest across 30 suites, `VehicleProfileEditorTests` 30/30, iOS Simulator build SUCCESS, unsigned IPA build SUCCESS, and a valid `.xcresult` bundle. The IPA is unsigned and not installable. Stage 5.3.5.5 is ACCEPTED at commit `163c31234cc91b1f2b8ed328e4e9e85df952d70e`, verified by run `47281334314` with 424/424 XCTest across 30 suites, `VehicleProfileEditorTests` 30/30, iOS Simulator build SUCCESS, unsigned IPA build SUCCESS, and a valid `.xcresult` bundle. The IPA is unsigned and not installable.
+- Fixtures in `OBDParserFixtures.swift` and the other test fixtures are synthetic/deterministic; they are not claimed as real vehicle captures.
+- Unverified: Toyota-specific PIDs, scaling, ECU addresses/calibration and enhanced diagnostics; real adapter firmware/AT-command support; real Camry values; adapter IP/port; ABS/SRS/TCM/body access; any successful vehicle session.
+- Never claim compatibility with this Camry until reproducible tests and actual adapter/vehicle evidence exist.
 
-Audit particularly:
-- TCP connection lifecycle and receive-loop timing.
-- Request/response serialization and association.
-- TCP fragmentation and > prompt framing.
-- ELM responses with/without headers, spaces and multiple ECU responses.
-- DTC decoding and response length validation.
-- Timeouts, cancellation, reconnect and continuation safety.
-- Swift concurrency / MainActor correctness.
-- iOS Local Network permission.
-No physical adapter or vehicle test has been reported.
-
-## The Agency / OpenCode
-Repository cloned by user: https://github.com/msitarzewski/agency-agents
-
-User reports 147 agents installed in project from these categories:
-- engineering: 66
-- product: 6
-- project-management: 7
-- testing: 9
-- specialized: 59
-Total: 147.
-
-Actual filenames, agent IDs, descriptions and modes have NOT yet been inventoried. Inspect .opencode/agents/ and each agent's Markdown frontmatter before invoking. Never invent agent IDs.
-
-Previously suggested roles to map against actual installed agents:
-- Software Architect
-- Mobile App Builder / iOS Developer
-- Code Reviewer
-- Product Manager
-- Project Shepherd
-- Reality Checker
-- Test Results Analyzer
-- Agents Orchestrator
-- Codebase Archaeologist
-
-These were suggestions, not confirmation that exact files exist. Consider creating a custom automotive-diagnostics-engineer only after checking for overlap. It should know OBD-II / ELM327 / SAE J1979 and Toyota-specific research, and must distinguish verified facts from hypotheses. It must not fabricate Toyota PIDs or claim generic OBD-II can access ABS/SRS/TCM.
-
-## Development workflow
-1. Product requirements and MVP boundary.
-2. Architect inspects repository and proposes architecture/ADRs.
-3. Automotive specialist validates protocol assumptions and defines testable requirements.
-4. Mobile developer implements small vertical slices.
-5. QA creates/runs tests with known response fixtures.
-6. Code reviewer checks changes.
-7. Reality checker verifies claims against actual build/test output and later hardware tests.
-
-Do not have multiple agents edit the same files concurrently. Research/review can run in parallel; implementation/integration should be serialized. No agent may claim compatibility with this Camry until supported by reproducible tests and, for hardware behavior, actual adapter/vehicle testing.
-
-## Environment and boundaries
-- User develops on Windows with OpenCode and Git Bash or WSL.
-- Omnia is a separate project. Do not modify Omnia or its configuration.
-- User has not confirmed access to a Mac with Xcode. This is a blocker for native iOS build/sign/install if no Mac or cloud Mac is available.
-- Actual CamryDiag absolute Windows path is not confirmed. Do not assume C:\\projects\\CamryDiag; inspect workspace.
-- Exact OpenCode version and installed agent filenames are unknown.
-
-## Immediate next actions
-1. Inspect current workspace and report actual path.
-2. Check root files, source tree, .opencode/agents/.
-3. Inventory all 147 agents: filename, frontmatter description, mode, permissions/model if present.
-4. Map suitable actual installed agents to the proposed roles.
-5. Create custom automotive specialist only if no existing agent fits.
-6. Create/update root AGENTS.md and keep this PROJECT_CONTEXT.md as detailed handoff.
-7. Audit any starter Swift code before reuse.
-8. Produce architecture and implementation plan before broad code changes.
-9. Confirm Mac/Xcode access and exact ELM327 model/IP/port before hardware testing.
+## Out of scope
+- Toyota enhanced diagnostics and non-generic modules unless separately researched and validated.
+- ABS, SRS, transmission/TCM and body-module access via generic OBD-II.
+- Mode 04, ECU writes, actuator tests, adaptations, coding and resets outside the explicit-confirmation rule.
+- Claims of hardware compatibility without captured evidence.
 
 ## Open questions — do not guess
-- Camry engine code, market/trim and ECU details.
-- ELM327 manufacturer/model/firmware, IP and TCP port.
-- Actual CamryDiag workspace path.
-- Mac/Xcode availability.
-- Whether starter archive/source is present locally.
-- Exact OpenCode version and actual agent IDs.
-- Whether adapter is genuine or clone and which AT commands it supports.
+- Market/trim, VIN, ECU calibration/variant.
+- Adapter make/model/firmware, IP address and TCP port, genuine vs clone, supported AT commands.
+- Availability of a user-controlled Mac/Xcode for signing and iPhone installation.
+- Presence of any starter archive/source locally.
+- Any real adapter/vehicle capture or fixture.
 
-## First instruction to a fresh OpenCode session
-Read this file completely. Inspect the workspace and agent directory. Report (a) what exists, (b) what is missing, (c) confirmed facts vs assumptions, and (d) the smallest safe next step. Do not modify files until the inspection report is presented.
+## Agents / OpenCode
+- The public tree contains one project-specific agent: `.opencode/agents/automotive-diagnostics-engineer.md`.
+- Eight previously vendored Agency agents are excluded and preserved only in an external local backup; do not recreate or re-add them.
+- Omnia is a separate project. Do not modify Omnia or its configuration.
+
+## Accepted technical debt — A3 Domain-to-Core OBD type dependency
+- `Domain` still references Core OBD types (`OBDPIDRange`, `OBDDecodedValue`, `OBDParameterID`, `OBDPIDMetadata`) in `PIDSupportModels.swift`, `PIDParameterModels.swift`, `FreezeFrameModels.swift` and `DiagnosticModels.swift`.
+- Because all layers compile into one target, this is structural coupling rather than a module cycle; the dependency-direction script does not detect type-level coupling.
+- Resolution is deferred to a dedicated stage with explicit module boundaries or narrow Domain-owned types. Full historical detail: `docs/history/STATUS_LOG.md`.
+
+## Open-source preparation
+- Original CamryDiag source is MIT-licensed (`LICENSE`); no broader third-party license claim.
+- Personal data was removed from rewritten history; publishing refs use the neutral `strim-cmd` identity and neutral path placeholders.
+- No push, visibility change or default-branch change is authorized without explicit instruction.
+
+## Historical planning document
+- `CamryDiag_Master_Development_Roadmap.md` is historical planning material, not current state. Do not treat its stage list as implemented.

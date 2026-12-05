@@ -1,0 +1,405 @@
+name: iOS build and test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - opencode/setup
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PROJECT_FILE: CamryDiag.xcodeproj
+  SCHEME: CamryDiag
+  DEVICE_SCHEME: CamryDiagDevice
+  APP_TARGET: CamryDiag
+  TEST_TARGET: CamryDiagTests
+  DERIVED_DATA_PATH: DerivedData
+  RESULT_BUNDLE: TestResults.xcresult
+  XCODEGEN_VERSION: 2.49.0
+  XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
+  CI_BUNDLE_IDENTIFIER: ${{ vars.CAMRYDIAG_BUNDLE_IDENTIFIER }}
+  REQUIRED_XCTEST_SUITES: OBDParserFixtureTests,ELMProtocolTests,ELM327ClientQueueTests,ELMEndpointValidatorTests,DiagnosticsUseCaseTests,DiagnosticsViewModelTests,DomainStateTests,DiagnosticReportBuilderTests,DiagnosticReportFormatterTests,ELMInitializationTests,PIDBitmapParserTests,PIDDiscoveryTests,OBDLiveDataDecoderTests,PIDAvailabilityTests,PIDMetadataTests,DTCParserTests,DTCServiceTests,FreezeFrameParserTests,FreezeFrameServiceTests,DiagnosticLogModelTests,DiagnosticLogStoreTests,DiagnosticLogExportTests,DiagnosticLoggingInstrumentationTests,VehicleProfileModelTests,VehicleProfileStoreTests,VehicleProfileUseCaseTests,AppContainerTests,VehicleProfileViewModelTests,VehicleProfileDraftTests,VehicleProfileEditorTests
+  EXPECTED_XCTEST_COUNT: 432
+  EXPECTED_XCTEST_SUITE_COUNTS: '{"OBDParserFixtureTests":7,"ELMProtocolTests":3,"ELM327ClientQueueTests":14,"ELMEndpointValidatorTests":3,"DiagnosticsUseCaseTests":11,"DiagnosticsViewModelTests":12,"DomainStateTests":4,"DiagnosticReportBuilderTests":32,"DiagnosticReportFormatterTests":9,"ELMInitializationTests":18,"PIDBitmapParserTests":11,"PIDDiscoveryTests":8,"OBDLiveDataDecoderTests":17,"PIDAvailabilityTests":10,"PIDMetadataTests":6,"DTCParserTests":22,"DTCServiceTests":14,"FreezeFrameParserTests":25,"FreezeFrameServiceTests":19,"DiagnosticLogModelTests":19,"DiagnosticLogStoreTests":41,"DiagnosticLogExportTests":9,"DiagnosticLoggingInstrumentationTests":13,"VehicleProfileModelTests":9,"VehicleProfileStoreTests":12,"VehicleProfileUseCaseTests":7,"AppContainerTests":8,"VehicleProfileViewModelTests":18,"VehicleProfileDraftTests":21,"VehicleProfileEditorTests":30}'
+
+jobs:
+  build-and-test:
+    name: Build and XCTest on iOS Simulator
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 16.4
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90
+        with:
+          xcode-version: '16.4'
+
+      - name: Verify toolchain and simulator runtimes
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcode-select -p
+          xcrun simctl list runtimes
+
+      - name: Verify required inputs
+        run: |
+          set -euo pipefail
+          for path in project.yml CamryDiag/Info.plist CamryDiagTests Scripts/check_dependency_direction.py; do
+            if [ ! -e "$path" ]; then
+              echo "::error::Missing required path: $path"
+              exit 1
+            fi
+          done
+          if [ -z "${CI_BUNDLE_IDENTIFIER}" ]; then
+            echo "::error::Repository variable CAMRYDIAG_BUNDLE_IDENTIFIER is required for simulator builds."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          value = os.environ["CI_BUNDLE_IDENTIFIER"]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+", value):
+              print("::error::CAMRYDIAG_BUNDLE_IDENTIFIER must be a reverse-DNS bundle identifier.", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+      - name: Install pinned XcodeGen
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/xcodegen.zip"
+          extract_dir="${RUNNER_TEMP}/xcodegen"
+          install_prefix="/usr/local"
+
+          curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" -o "${archive}"
+          test -s "${archive}"
+          echo "${XCODEGEN_SHA256}  ${archive}" | shasum -a 256 -c -
+
+          rm -rf "${extract_dir}"
+          mkdir -p "${extract_dir}"
+          unzip -q "${archive}" -d "${extract_dir}"
+
+          src_dir="${extract_dir}"
+          if [ -d "${extract_dir}/xcodegen" ]; then
+            src_dir="${extract_dir}/xcodegen"
+          fi
+
+          test -f "${src_dir}/install.sh" || { echo "::error::XcodeGen install.sh not found in extracted archive"; exit 1; }
+          test -f "${src_dir}/bin/xcodegen" || { echo "::error::XcodeGen binary not found in extracted archive"; exit 1; }
+
+          chmod +x "${src_dir}/install.sh"
+          chmod +x "${src_dir}/bin/xcodegen"
+          sudo "${src_dir}/install.sh" "${install_prefix}"
+
+          command -v xcodegen
+          xcodegen --version
+          xcodegen --version | grep -F "${XCODEGEN_VERSION}"
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          xcodegen generate
+          test -d "$PROJECT_FILE"
+          echo "Generated $PROJECT_FILE"
+
+      - name: Check dependency direction
+        run: |
+          set -euo pipefail
+          python3 Scripts/check_dependency_direction.py CamryDiag
+
+      - name: List schemes and targets
+        run: |
+          set -euo pipefail
+          xcodebuild -list -project "$PROJECT_FILE" | tee xcodebuild-list.txt
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          with open("xcodebuild-list.txt", encoding="utf-8") as handle:
+              listing = handle.read()
+
+          targets_part = listing.split("Targets:", 1)[1].split("Build Configurations:", 1)[0]
+          schemes_part = listing.split("Schemes:", 1)[1]
+
+          for name in (os.environ["APP_TARGET"], os.environ["TEST_TARGET"]):
+              if not re.search(r"^\s+" + re.escape(name) + r"\s*$", targets_part, re.MULTILINE):
+                  raise SystemExit(f"Missing target: {name}")
+
+          scheme = os.environ["SCHEME"]
+          if not re.search(r"^\s+" + re.escape(scheme) + r"\s*$", schemes_part, re.MULTILINE):
+              raise SystemExit(f"Missing scheme: {scheme}")
+          PY
+
+      - name: Build XCTest filters from suite list
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import sys
+
+          suites = [value.strip() for value in os.environ["REQUIRED_XCTEST_SUITES"].split(",") if value.strip()]
+          target = os.environ["TEST_TARGET"]
+          if not suites:
+              print("::error::REQUIRED_XCTEST_SUITES is empty.", file=sys.stderr)
+              sys.exit(1)
+
+          with open("xctest-filters.txt", "w", encoding="utf-8") as handle:
+              for suite in suites:
+                  handle.write(f"-only-testing:{target}/{suite}\n")
+          print(f"Prepared {len(suites)} XCTest suite filters.")
+          PY
+          cat xctest-filters.txt
+
+      - name: Select an available iOS Simulator
+        run: |
+          set -euo pipefail
+          SIMULATOR_UDID=$(python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          listing = subprocess.check_output(["xcrun", "simctl", "list", "devices", "-j"])
+          data = json.loads(listing)
+
+          for runtime, devices in data.get("devices", {}).items():
+              if not runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
+                  continue
+              for device in devices:
+                  if not device.get("isAvailable", False):
+                      continue
+                  name = device.get("name", "")
+                  if name.startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+
+          print("No available iOS Simulator device found", file=sys.stderr)
+          sys.exit(1)
+          PY
+          )
+          echo "Selected simulator UDID: $SIMULATOR_UDID"
+          echo "SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices | grep -F "$SIMULATOR_UDID"
+
+      - name: Build application for iOS Simulator
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project "$PROJECT_FILE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CAMRYDIAG_DEVELOPMENT_TEAM= \
+            CAMRYDIAG_BUNDLE_IDENTIFIER="$CI_BUNDLE_IDENTIFIER" \
+            2>&1 | tee xcodebuild-build.log
+
+      - name: Run XCTest on iOS Simulator
+        id: xctest
+        run: |
+          set -euo pipefail
+          XCTEST_FILTERS=()
+          while IFS= read -r filter || [ -n "$filter" ]; do
+            XCTEST_FILTERS+=("$filter")
+          done < xctest-filters.txt
+          if [ "${#XCTEST_FILTERS[@]}" -eq 0 ]; then
+            echo "::error::No XCTest filters were prepared."
+            exit 1
+          fi
+          xcodebuild test \
+            -project "$PROJECT_FILE" \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -resultBundlePath "$RESULT_BUNDLE" \
+            "${XCTEST_FILTERS[@]}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CAMRYDIAG_DEVELOPMENT_TEAM= \
+            CAMRYDIAG_BUNDLE_IDENTIFIER="$CI_BUNDLE_IDENTIFIER" \
+            2>&1 | tee xctest.log
+
+      - name: Verify XCTest result bundle
+        if: ${{ always() && steps.xctest.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          def fail(message):
+              print(f"::error::{message}", file=sys.stderr)
+              sys.exit(1)
+
+          bundle = os.environ["RESULT_BUNDLE"]
+          if not os.path.isdir(bundle):
+              fail(f"XCTest result bundle is missing: {bundle}")
+
+          def xcresult(command, label):
+              try:
+                  raw = subprocess.check_output(
+                      ["xcrun", "xcresulttool", "get", "test-results", command, "--path", bundle],
+                      stderr=subprocess.STDOUT,
+                  )
+              except subprocess.CalledProcessError as error:
+                  fail(f"Could not read {label} from XCTest result bundle: {error.output.decode('utf-8', 'replace')}")
+              try:
+                  return json.loads(raw)
+              except json.JSONDecodeError as error:
+                  fail(f"XCTest result bundle {label} is not valid JSON: {error}")
+
+          def as_int(value):
+              if isinstance(value, dict):
+                  value = value.get("value")
+              return int(str(value))
+
+          modern_keys = {"totalTestCount", "passedTests", "failedTests", "skippedTests", "expectedFailures"}
+          legacy_keys = {"expected", "executed", "passed", "failed", "skipped"}
+
+          def find_summary(node):
+              if isinstance(node, dict):
+                  if modern_keys.issubset(node.keys()):
+                      return ("modern", node)
+                  if legacy_keys.issubset(node.keys()):
+                      return ("legacy", node)
+                  for value in node.values():
+                      found = find_summary(value)
+                      if found is not None:
+                          return found
+              elif isinstance(node, list):
+                  for value in node:
+                      found = find_summary(value)
+                      if found is not None:
+                          return found
+              return None
+
+          summary_result = find_summary(xcresult("summary", "summary"))
+          if summary_result is None:
+              fail("XCTest result bundle does not contain a complete test summary.")
+          summary_format, summary = summary_result
+
+          expected = int(os.environ["EXPECTED_XCTEST_COUNT"])
+          if summary_format == "modern":
+              checks = (
+                  ("totalTestCount", expected),
+                  ("passedTests", expected),
+                  ("failedTests", 0),
+                  ("skippedTests", 0),
+                  ("expectedFailures", 0),
+              )
+          else:
+              checks = (
+                  ("expected", expected),
+                  ("executed", expected),
+                  ("passed", expected),
+                  ("failed", 0),
+                  ("skipped", 0),
+              )
+          for key, wanted in checks:
+              actual = as_int(summary[key])
+              if actual != wanted:
+                  fail(f"XCTest summary {key} mismatch: expected {wanted}, found {actual}.")
+
+          suites = [value.strip() for value in os.environ["REQUIRED_XCTEST_SUITES"].split(",") if value.strip()]
+          try:
+              suite_counts = json.loads(os.environ["EXPECTED_XCTEST_SUITE_COUNTS"])
+          except json.JSONDecodeError as error:
+              fail(f"EXPECTED_XCTEST_SUITE_COUNTS is not valid JSON: {error}")
+
+          if set(suites) != set(suite_counts.keys()):
+              fail("XCTest suite list and expected suite counts do not match.")
+          if sum(int(value) for value in suite_counts.values()) != expected:
+              fail("Sum of expected suite counts does not match EXPECTED_XCTEST_COUNT.")
+
+          tests_json = json.dumps(xcresult("tests", "tests"))
+          target = os.environ["TEST_TARGET"]
+          pattern = re.escape(target) + r"/([A-Za-z0-9_]+Tests)/(test[A-Za-z0-9_]+)"
+          observed = {suite: set() for suite in suites}
+          for suite, test_name in re.findall(pattern, tests_json):
+              if suite in observed:
+                  observed[suite].add(test_name)
+
+          for suite in suites:
+              wanted = int(suite_counts[suite])
+              actual = len(observed[suite])
+              if actual != wanted:
+                  fail(f"XCTest suite {suite} executed {actual} tests, expected {wanted}.")
+
+          print(f"Verified {expected} executed XCTest cases across {len(suites)} suites.")
+          PY
+
+      - name: Build unsigned iPhone IPA
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project "$PROJECT_FILE" \
+            -scheme "$DEVICE_SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CAMRYDIAG_DEVELOPMENT_TEAM= \
+            CAMRYDIAG_BUNDLE_IDENTIFIER="$CI_BUNDLE_IDENTIFIER" \
+            2>&1 | tee iphone-build.log
+
+          APP_PATH="$DERIVED_DATA_PATH/Build/Products/Release-iphoneos/CamryDiag.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Device app bundle was not produced at $APP_PATH"
+            exit 1
+          fi
+
+          PACKAGE_DIR="$RUNNER_TEMP/camrydiag-unsigned-ipa"
+          mkdir -p "$PACKAGE_DIR/Payload"
+          ditto "$APP_PATH" "$PACKAGE_DIR/Payload/CamryDiag.app"
+          (cd "$PACKAGE_DIR" && zip -qr "$GITHUB_WORKSPACE/CamryDiag-unsigned.ipa" Payload)
+          test -s "$GITHUB_WORKSPACE/CamryDiag-unsigned.ipa"
+          echo "Created unsigned iPhone IPA."
+
+      - name: Upload unsigned iPhone IPA
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: camrydiag-unsigned-iphone-ipa
+          path: CamryDiag-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload build and XCTest logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: camrydiag-build-test-logs
+          path: |
+            xcodebuild-build.log
+            xctest.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload XCTest result bundle
+        if: ${{ always() && steps.xctest.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: camrydiag-xcresult
+          path: ${{ env.RESULT_BUNDLE }}
+          if-no-files-found: warn
+          retention-days: 7
