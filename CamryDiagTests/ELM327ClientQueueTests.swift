@@ -301,7 +301,8 @@ final class ELM327ClientQueueTests: XCTestCase {
         transport.completeNextSend()
         transport.emitReceive(.data(Data("410D00>".utf8)))
 
-        XCTAssertEqual(try await second.value, "410D00>")
+        let secondResponse = try await second.value
+        XCTAssertEqual(secondResponse, "410D00>")
         XCTAssertEqual(client.queuedCommandCount(), 0)
         XCTAssertEqual(transport.connectCount, 2)
     }
@@ -407,7 +408,8 @@ final class ELM327ClientQueueTests: XCTestCase {
         try await waitUntil { transport.sentCommands() == ["010C", "0105"] }
         transport.completeNextSend()
         transport.emitReceive(.data(Data("410538>".utf8)))
-        XCTAssertEqual(try await second.value, "410538>")
+        let secondResponse = try await second.value
+        XCTAssertEqual(secondResponse, "410538>")
         XCTAssertEqual(transport.connectCount, 2)
     }
 
