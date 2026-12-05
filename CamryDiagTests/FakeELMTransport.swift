@@ -10,11 +10,14 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
     private var eventQueue: DispatchQueue?
     private var receiveCompletion: (@Sendable (ELMReceiveEvent) -> Void)?
     private var receiveQueue: DispatchQueue?
+    private var receiveCompletionsByConnection: [Int: (@Sendable (ELMReceiveEvent) -> Void)] = [:]
+    private var receiveQueuesByConnection: [Int: DispatchQueue] = [:]
     private var pendingReceiveEvents: [ELMReceiveEvent] = []
     private var sendCompletions: [SendCompletion] = []
     private var sendQueues: [DispatchQueue] = []
     private var observedSentData: [Data] = []
     private var observedCancelCount = 0
+    private var observedConnectCount = 0
 
     init(automaticallyReady: Bool = true) {
         self.automaticallyReady = automaticallyReady
@@ -26,6 +29,12 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         return observedCancelCount
     }
 
+    var connectCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return observedConnectCount
+    }
+
     func connect(
         host: String,
         port: UInt16,
@@ -33,10 +42,12 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         onEvent: @escaping @Sendable (ELMTransportEvent) -> Void
     ) {
         lock.lock()
+        observedConnectCount += 1
         eventHandler = onEvent
         eventQueue = queue
+        let shouldEmitReady = automaticallyReady
         lock.unlock()
-        if automaticallyReady {
+        if shouldEmitReady {
             queue.async { onEvent(.ready) }
         }
     }
@@ -61,6 +72,9 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         lock.lock()
         receiveCompletion = completion
         receiveQueue = queue
+        let connectionIndex = observedConnectCount
+        receiveCompletionsByConnection[connectionIndex] = completion
+        receiveQueuesByConnection[connectionIndex] = queue
         let queuedEvent = pendingReceiveEvents.isEmpty ? nil : pendingReceiveEvents.removeFirst()
         lock.unlock()
         if let queuedEvent {
@@ -113,6 +127,24 @@ final class FakeELMTransport: ELMTransport, @unchecked Sendable {
         receiveQueue = nil
         lock.unlock()
         queue.async { completion(event) }
+    }
+
+    func emitReceive(_ event: ELMReceiveEvent, fromConnection connectionIndex: Int) {
+        lock.lock()
+        guard let completion = receiveCompletionsByConnection[connectionIndex],
+              let queue = receiveQueuesByConnection[connectionIndex] else {
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+        queue.async { completion(event) }
+    }
+
+    func discardPendingSendCompletions() {
+        lock.lock()
+        sendCompletions.removeAll()
+        sendQueues.removeAll()
+        lock.unlock()
     }
 
     private static func command(from data: Data) -> String {
